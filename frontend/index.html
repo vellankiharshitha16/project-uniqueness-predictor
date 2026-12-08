@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="night">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Project Uniqueness Predictor — Research Console</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("pup_theme");
+        var theme = saved === "day" || saved === "night" ? saved : "night";
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "night");
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-header">
+        <a href="#landing" class="brand" data-nav="landing">
+          <svg class="brand-logo" viewBox="0 0 32 32" width="28" height="28" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="28" height="28" rx="3" stroke="var(--border-strong)" stroke-width="1.5"/>
+            <rect x="7" y="7" width="11" height="11" rx="1.5" stroke="var(--text-primary)" stroke-width="1.5"/>
+            <rect x="14" y="14" width="11" height="11" rx="1.5" stroke="var(--accent)" stroke-width="1.5"/>
+            <circle cx="16" cy="16" r="1.75" fill="var(--accent)"/>
+          </svg>
+          <div class="brand-text">
+            <span class="brand-title">UNIQUENESS</span>
+            <span class="brand-subtitle">Research Console</span>
+          </div>
+        </a>
+        <button id="sidebar-close-btn" class="icon-btn mobile-only" type="button" aria-label="Close navigation menu">
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.75"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-group-label">WORKSPACE</div>
+        <button class="nav-item active" type="button" data-nav="landing">
+          <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="1.75"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+          <span>Overview</span>
+        </button>
+        <button class="nav-item" type="button" data-nav="analyze">
+          <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="1.75"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+          <span>Analyze Project</span>
+        </button>
+        <button class="nav-item" type="button" data-nav="results">
+          <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="1.75"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span>Analysis Report</span>
+        </button>
+
+        <div class="nav-group-label">CORPUS &amp; ARCHIVE</div>
+        <button class="nav-item" type="button" data-nav="history">
+          <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="1.75"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+          <span>Analysis History</span>
+        </button>
+        <button class="nav-item" type="button" data-nav="dataset">
+          <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="1.75"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <span>Dataset &amp; Model</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="telemetry-row">
+          <span class="telemetry-label">API Engine</span>
+          <span id="sidebar-api-status" class="telemetry-value">Checking...</span>
+        </div>
+        <div class="telemetry-row">
+          <span class="telemetry-label">Reference Corpus</span>
+          <span id="sidebar-corpus-count" class="telemetry-value mono">--</span>
+        </div>
+        <div class="telemetry-row">
+          <span class="telemetry-label">Classifier</span>
+          <span id="sidebar-model-status" class="telemetry-value">--</span>
+        </div>
+        <div class="telemetry-row">
+          <span class="telemetry-label">Semantic Model</span>
+          <span id="sidebar-semantic-status" class="telemetry-value">--</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="sidebar-open-btn" class="icon-btn mobile-only" type="button" aria-label="Open navigation menu">
+            <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.75"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div class="breadcrumb">
+            <span class="breadcrumb-root">Project Uniqueness Predictor</span>
+            <span class="breadcrumb-sep">/</span>
+            <span id="topbar-view-title" class="breadcrumb-current">Overview</span>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="epistemic-pill" title="Similarity metrics measure lexical alignment against the stored dataset only.">
+            Similarity &ne; Proof of Originality
+          </span>
+          <button
+            id="theme-toggle-btn"
+            class="theme-toggle"
+            type="button"
+            role="switch"
+            aria-checked="true"
+            aria-label="Switch between Day and Night themes"
+            title="Toggle Day / Night theme"
+          >
+            <span class="theme-icon theme-icon-sun" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+              </svg>
+            </span>
+            <span class="theme-icon theme-icon-moon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+              </svg>
+            </span>
+            <span id="theme-toggle-label" class="theme-toggle-label">Night</span>
+          </button>
+          <button class="btn btn-sm btn-secondary" type="button" data-nav="analyze">
+            New Analysis
+          </button>
+        </div>
+      </header>
+
+      <main class="content-area">
+        <!-- PAGE 1: LANDING PAGE -->
+        <section id="view-landing" class="view active" aria-labelledby="landing-heading">
+          <div class="hero-card">
+            <div class="eyebrow">RESEARCH INTELLIGENCE CONSOLE &middot; NLP ORIGINALITY SCREENING</div>
+            <h1 id="landing-heading" class="hero-title">
+              Evaluate Thematic Originality Before You Commit to a Research Proposal.
+            </h1>
+            <p class="hero-subtitle">
+              Project Uniqueness Predictor evaluates project titles and technical abstracts across any academic or
+              engineering domain using local TF-IDF matching, Sentence Transformer semantic embeddings
+              (<code class="inline-code">all-MiniLM-L6-v2</code>), external scholarly discovery (OpenAlex, Crossref,
+              arXiv), and optional supervised classification.
+            </p>
+            <div class="hero-actions">
+              <button class="btn btn-primary" type="button" data-nav="analyze">
+                Analyze a Project
+                <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="1.75"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+              </button>
+              <button class="btn btn-secondary" type="button" data-nav="dataset">
+                Manage Reference Dataset
+              </button>
+            </div>
+            <div class="notice-banner">
+              <strong>Methodological Note:</strong> Similarity metrics reflect lexical overlap with the currently
+              stored reference corpus. High uniqueness does not guarantee global novelty, and high similarity is not
+              proof of plagiarism.
+            </div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-header">
+              <h2>Core Analytical Capabilities</h2>
+              <span class="section-meta">Deterministic Pipeline</span>
+            </div>
+            <div class="grid-4">
+              <article class="feature-card">
+                <div class="feature-index mono">01</div>
+                <h3>Technical Text Normalization</h3>
+                <p>Lowercases and cleans punctuation while preserving domain terms such as C++, TF-IDF, eBPF, and hyphenated descriptors.</p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-index mono">02</div>
+                <h3>Dual TF-IDF Vectorization</h3>
+                <p>Extracts unigram and bigram TF-IDF representations separately for project titles and abstracts so field overlap stays transparent.</p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-index mono">03</div>
+                <h3>Cosine Similarity &amp; Shared Terms</h3>
+                <p>Ranks the closest reference records and surfaces the exact overlapping TF-IDF terms driving each similarity score.</p>
+              </article>
+              <article class="feature-card">
+                <div class="feature-index mono">04</div>
+                <h3>Honest Supervised Classifier</h3>
+                <p>Trains Logistic Regression or Linear SVM only when sufficient labeled CSV data exists, reporting held-out test metrics without fabrication.</p>
+              </article>
+            </div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-header">
+              <h2>Three-Step Research Workflow</h2>
+              <span class="section-meta">End-to-End Evaluation</span>
+            </div>
+            <div class="grid-3">
+              <article class="step-card">
+                <div class="step-tag mono">STEP 01</div>
+                <h3>Submit Title &amp; Abstract</h3>
+                <p>Enter your proposed project title and technical abstract with real-time token counts and input validation.</p>
+              </article>
+              <article class="step-card">
+                <div class="step-tag mono">STEP 02</div>
+                <h3>Execute NLP &amp; Similarity Run</h3>
+                <p>The FastAPI ML backend vectorizes your proposal, compares against SQLite reference records, and queries any active classifier.</p>
+              </article>
+              <article class="step-card">
+                <div class="step-tag mono">STEP 03</div>
+                <h3>Inspect &amp; Differentiate</h3>
+                <p>Review the heuristic Uniqueness Indicator, overlapping projects, shared terms, and actionable differentiation directions.</p>
+              </article>
+            </div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-header">
+              <h2>How It Works</h2>
+              <span class="section-meta">Scoring &amp; Limitations</span>
+            </div>
+            <div class="card">
+              <div class="how-grid">
+                <div>
+                  <h4>Uniqueness Indicator Formula</h4>
+                  <p class="muted-text">
+                    The indicator is computed transparently as <code class="inline-code">100 - Highest Similarity (%)</code>,
+                    where similarity combines title cosine similarity (25%), abstract cosine similarity (55%), and
+                    combined-field similarity (20%).
+                  </p>
+                </div>
+                <div>
+                  <h4>Persistence &amp; Auditability</h4>
+                  <p class="muted-text">
+                    Every submitted evaluation and reference record is persisted in SQLite. Reports can be revisited
+                    from Analysis History or exported as Markdown and CSV files.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <footer class="minimal-footer">
+            <span>Project Uniqueness Predictor &middot; Research Console</span>
+            <span>FastAPI &middot; Scikit-learn &middot; SQLite</span>
+          </footer>
+        </section>
+
+        <!-- PAGE 2: ANALYSIS PAGE -->
+        <section id="view-analyze" class="view" aria-labelledby="analyze-heading">
+          <div class="page-header">
+            <div>
+              <h1 id="analyze-heading">Analyze Project Proposal</h1>
+              <p class="page-subtitle">Submit a project title and technical abstract to evaluate thematic overlap against the stored reference corpus.</p>
+            </div>
+            <button id="insert-sample-btn" class="btn btn-sm btn-secondary" type="button">
+              Insert Sample Draft
+            </button>
+          </div>
+
+          <div class="card">
+            <form id="analyze-form" novalidate>
+              <div class="form-group">
+                <div class="label-row">
+                  <label for="input-title">Project Title <span class="required-mark">*</span></label>
+                  <span id="title-counter" class="counter mono">0 / 300 chars &middot; 0 words</span>
+                </div>
+                <input
+                  id="input-title"
+                  name="project_title"
+                  type="text"
+                  maxlength="300"
+                  required
+                  placeholder="e.g., Privacy-Preserving Federated Learning for Edge Medical Imaging"
+                />
+                <div id="title-error" class="field-error" role="alert"></div>
+              </div>
+
+              <div class="form-group">
+                <div class="label-row">
+                  <label for="input-abstract">Project Abstract <span class="required-mark">*</span></label>
+                  <span id="abstract-counter" class="counter mono">0 / 10000 chars &middot; 0 words</span>
+                </div>
+                <textarea
+                  id="input-abstract"
+                  name="project_abstract"
+                  rows="9"
+                  maxlength="10000"
+                  required
+                  placeholder="Describe the problem statement, technical methodology, dataset or hardware environment, and expected evaluation metrics..."
+                ></textarea>
+                <div id="abstract-error" class="field-error" role="alert"></div>
+              </div>
+
+              <div class="analysis-options-row">
+                <label class="checkbox-option">
+                  <input id="opt-include-semantic" type="checkbox" checked />
+                  <span>Semantic Similarity (<span class="mono">all-MiniLM-L6-v2</span>)</span>
+                </label>
+                <label class="checkbox-option">
+                  <input id="opt-include-external" type="checkbox" checked />
+                  <span>External Scholarly Discovery (OpenAlex, Crossref, arXiv)</span>
+                </label>
+              </div>
+
+              <div class="form-actions">
+                <button id="analyze-submit-btn" class="btn btn-primary" type="submit">
+                  Analyze Project
+                </button>
+                <button id="analyze-clear-btn" class="btn btn-secondary" type="button">
+                  Clear Form
+                </button>
+              </div>
+            </form>
+
+            <!-- Animated Loading State -->
+            <div id="analyze-loading" class="loading-panel hidden" aria-live="polite">
+              <div class="loading-header">
+                <span class="spinner" aria-hidden="true"></span>
+                <span id="analyze-loading-text">Running TF-IDF similarity, semantic embeddings, and querying OpenAlex, Crossref &amp; arXiv...</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-bar indeterminate"></div>
+              </div>
+              <div class="skeleton-grid">
+                <div class="skeleton-box"></div>
+                <div class="skeleton-box"></div>
+                <div class="skeleton-box"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PAGE 3: RESULTS PAGE -->
+        <section id="view-results" class="view" aria-labelledby="results-heading">
+          <div id="results-empty" class="empty-state card">
+            <h3>No Analysis Report Loaded</h3>
+            <p>Submit a project proposal on the Analyze page or select a saved evaluation from Analysis History.</p>
+            <div class="empty-actions">
+              <button class="btn btn-primary" type="button" data-nav="analyze">Analyze a Project</button>
+              <button class="btn btn-secondary" type="button" data-nav="history">Browse History</button>
+            </div>
+          </div>
+
+          <div id="results-content" class="hidden">
+            <div class="page-header results-header">
+              <div>
+                <div class="eyebrow mono" id="result-meta-id">ANALYSIS REPORT</div>
+                <h1 id="results-heading">Analytical Report</h1>
+              </div>
+              <div class="action-cluster">
+                <button id="btn-analyze-another" class="btn btn-sm btn-primary" type="button">Analyze Another</button>
+                <button id="btn-download-report" class="btn btn-sm btn-secondary" type="button">Download Report</button>
+                <button id="btn-export-csv" class="btn btn-sm btn-secondary" type="button">Export CSV</button>
+                <button id="btn-copy-results" class="btn btn-sm btn-secondary" type="button">Copy Results</button>
+              </div>
+            </div>
+
+            <!-- A. Analysis Overview (Uniqueness + Hybrid Ranking Breakdown + Statistics) -->
+            <div class="results-top-grid">
+              <article class="card uniqueness-card">
+                <div class="card-label">A. ANALYSIS OVERVIEW &amp; HEURISTIC UNIQUENESS</div>
+                <div class="uniqueness-score-row">
+                  <span id="res-uniqueness-score" class="score-figure mono">--%</span>
+                  <span id="res-uniqueness-band" class="band-tag">--</span>
+                </div>
+                <div class="progress-track" aria-hidden="true">
+                  <div id="res-uniqueness-bar" class="progress-bar" style="width: 0%"></div>
+                </div>
+                <div class="formula-box mono" id="res-formula">--</div>
+                <p id="res-uniqueness-explanation" class="muted-text"></p>
+                <div id="res-hybrid-breakdown" class="hybrid-breakdown"></div>
+                <div class="disclaimer-box" id="res-uniqueness-disclaimer"></div>
+              </article>
+
+              <article class="card stats-card">
+                <div class="card-label">HYBRID COVERAGE &amp; STATISTICS</div>
+                <div class="stats-grid">
+                  <div class="stat-tile">
+                    <span class="stat-label">Local Projects</span>
+                    <span id="stat-ref-count" class="stat-value mono">--</span>
+                  </div>
+                  <div class="stat-tile">
+                    <span class="stat-label" id="stat-related-label">Related Local</span>
+                    <span id="stat-related-count" class="stat-value mono">--</span>
+                  </div>
+                  <div class="stat-tile">
+                    <span class="stat-label">External Publications</span>
+                    <span id="stat-ext-count" class="stat-value mono">--</span>
+                  </div>
+                  <div class="stat-tile">
+                    <span class="stat-label">Processing Time</span>
+                    <span id="stat-proc-time" class="stat-value mono">--</span>
+                  </div>
+                </div>
+                <div class="distinctive-terms-wrap">
+                  <span class="sub-label">Distinctive Query Terms</span>
+                  <div id="res-distinctive-terms" class="chip-list"></div>
+                </div>
+                <div class="distinctive-terms-wrap" id="res-research-query-wrap">
+                  <span class="sub-label">External Discovery Query</span>
+                  <div id="res-research-query" class="chip mono">--</div>
+                </div>
+              </article>
+            </div>
+
+            <!-- Data Visualizations -->
+            <div class="charts-grid">
+              <article class="card">
+                <div class="card-label">SIMILARITY COMPARISON (LOCAL MATCHES)</div>
+                <div id="chart-top-matches" class="chart-container"></div>
+              </article>
+              <article class="card">
+                <div class="card-label">LOCAL CORPUS SIMILARITY DISTRIBUTION</div>
+                <div id="chart-distribution" class="chart-container"></div>
+              </article>
+            </div>
+
+            <!-- B. Local Dataset Matches -->
+            <article class="card section-block">
+              <div class="section-header">
+                <div>
+                  <div class="card-label">B. LOCAL DATASET MATCHES</div>
+                  <h2>Stored Reference Projects (TF-IDF &amp; Semantic)</h2>
+                </div>
+                <span class="band-tag">SOURCE: LOCAL DATASET</span>
+              </div>
+              <div id="res-matches-list" class="matches-list"></div>
+            </article>
+
+            <!-- C. Semantic Matches -->
+            <article class="card section-block">
+              <div class="section-header">
+                <div>
+                  <div class="card-label">C. SEMANTIC MATCHES</div>
+                  <h2>Meaning-Based Embedding Similarity (<span class="mono">all-MiniLM-L6-v2</span>)</h2>
+                </div>
+                <span id="res-semantic-badge" class="band-tag">EMBEDDINGS</span>
+              </div>
+              <div id="res-semantic-list" class="matches-list"></div>
+            </article>
+
+            <!-- D. External Research Discovery -->
+            <article class="card section-block">
+              <div class="section-header">
+                <div>
+                  <div class="card-label">D. EXTERNAL RESEARCH DISCOVERY</div>
+                  <h2>Scholarly Publications (OpenAlex, Crossref, arXiv)</h2>
+                </div>
+                <button id="btn-retry-external" class="btn btn-sm btn-secondary" type="button">
+                  Retry External Search
+                </button>
+              </div>
+              <div id="res-external-loading" class="loading-panel hidden" style="margin-top:0; padding-top:0; border-top:none;">
+                <div class="loading-header">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span>Querying OpenAlex, Crossref, and arXiv...</span>
+                </div>
+              </div>
+              <div id="res-external-list" class="matches-list"></div>
+            </article>
+
+            <!-- E. Analysis Methodology -->
+            <article class="card section-block">
+              <div class="section-header">
+                <div>
+                  <div class="card-label">E. ANALYSIS METHODOLOGY &amp; COMPONENT STATUSES</div>
+                  <h2>Active Pipeline Components</h2>
+                </div>
+              </div>
+              <div id="res-methodology-grid" class="methodology-grid"></div>
+            </article>
+
+            <!-- F. Classification & G. Recommendations -->
+            <div class="results-bottom-grid">
+              <article class="card">
+                <div class="card-label">F. SUPERVISED CLASSIFICATION</div>
+                <div id="res-classification-body"></div>
+              </article>
+
+              <article class="card">
+                <div class="card-label">G. DIFFERENTIATION RECOMMENDATIONS</div>
+                <div id="res-recommendations-list" class="recommendations-list"></div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- PAGE 4: ANALYSIS HISTORY -->
+        <section id="view-history" class="view" aria-labelledby="history-heading">
+          <div class="page-header">
+            <div>
+              <h1 id="history-heading">Analysis History</h1>
+              <p class="page-subtitle">Persistent evaluation archive stored in SQLite. Reopen full analytical reports or manage past runs.</p>
+            </div>
+            <button id="refresh-history-btn" class="btn btn-sm btn-secondary" type="button">Refresh</button>
+          </div>
+
+          <div class="card filter-bar">
+            <div class="filter-controls">
+              <input
+                id="history-search"
+                type="search"
+                placeholder="Search analyzed project titles or abstracts..."
+                aria-label="Search analysis history"
+              />
+              <select id="history-filter" aria-label="Filter by uniqueness band">
+                <option value="">All Uniqueness Bands</option>
+                <option value="high">High Uniqueness (&ge; 75%)</option>
+                <option value="moderate">Moderate Uniqueness (45% - 74%)</option>
+                <option value="low">Low Uniqueness (&lt; 45%)</option>
+              </select>
+            </div>
+          </div>
+
+          <article id="history-trend-card" class="card section-block hidden">
+            <div class="card-label">ANALYSIS HISTORY TREND (RECENT EVALUATIONS)</div>
+            <div id="chart-history-trend" class="chart-container"></div>
+          </article>
+
+          <div class="card">
+            <div id="history-table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 5: DATASET MANAGEMENT & MODEL TRAINING -->
+        <section id="view-dataset" class="view" aria-labelledby="dataset-heading">
+          <div class="page-header">
+            <div>
+              <h1 id="dataset-heading">Dataset Management &amp; Classifier</h1>
+              <p class="page-subtitle">Upload reference CSV datasets, detect duplicates, manage records, and train the supervised classifier on labeled data.</p>
+            </div>
+          </div>
+
+          <!-- Dataset Statistics -->
+          <div class="stats-grid dataset-stats-grid" id="dataset-stats-cards">
+            <div class="card stat-tile">
+              <span class="stat-label">Total Reference Records</span>
+              <span id="ds-total" class="stat-value mono">--</span>
+            </div>
+            <div class="card stat-tile">
+              <span class="stat-label">Labeled Records</span>
+              <span id="ds-labeled" class="stat-value mono">--</span>
+            </div>
+            <div class="card stat-tile">
+              <span class="stat-label">Distinct Labels</span>
+              <span id="ds-distinct-labels" class="stat-value mono">--</span>
+            </div>
+            <div class="card stat-tile">
+              <span class="stat-label">Duplicate Content Groups</span>
+              <span id="ds-duplicates" class="stat-value mono">--</span>
+            </div>
+          </div>
+
+          <div class="dataset-two-col">
+            <!-- Upload CSV Panel -->
+            <article class="card">
+              <div class="card-label">CSV DATASET UPLOAD &amp; VALIDATION</div>
+              <p class="muted-text">
+                Required columns: <code class="inline-code">project_id</code>, <code class="inline-code">project_title</code>,
+                <code class="inline-code">project_abstract</code>. Optional: <code class="inline-code">overlap_label</code>.
+              </p>
+
+              <div id="csv-dropzone" class="dropzone" tabindex="0" role="button" aria-label="Select CSV file to upload">
+                <input id="csv-file-input" type="file" accept=".csv,text/csv" class="hidden" />
+                <div class="dropzone-title">Drop a UTF-8 CSV file here or click to browse</div>
+                <div id="csv-selected-name" class="dropzone-sub mono">Maximum file size: 10 MB</div>
+              </div>
+
+              <div class="form-actions">
+                <button id="btn-preview-csv" class="btn btn-secondary" type="button" disabled>
+                  Validate &amp; Preview
+                </button>
+                <button id="btn-import-csv" class="btn btn-primary" type="button" disabled>
+                  Import Dataset
+                </button>
+              </div>
+
+              <div id="csv-upload-result" class="upload-result hidden"></div>
+            </article>
+
+            <!-- Supervised Classifier Panel -->
+            <article class="card">
+              <div class="card-label">SUPERVISED CLASSIFIER STATUS</div>
+              <div id="model-status-panel"></div>
+
+              <div class="model-train-controls">
+                <label for="model-algorithm-select">Algorithm</label>
+                <div class="train-row">
+                  <select id="model-algorithm-select">
+                    <option value="logistic_regression">Logistic Regression (TF-IDF)</option>
+                    <option value="linear_svm">Calibrated Linear SVM (TF-IDF)</option>
+                  </select>
+                  <button id="btn-train-model" class="btn btn-primary" type="button">
+                    Train Classifier
+                  </button>
+                </div>
+                <div id="model-eligibility-note" class="muted-text small-note"></div>
+              </div>
+            </article>
+          </div>
+
+          <!-- Add Single Reference Record -->
+          <article class="card section-block">
+            <div class="card-label">ADD REFERENCE RECORD</div>
+            <form id="add-record-form" class="add-record-grid" novalidate>
+              <div class="form-group">
+                <label for="rec-id">Project ID *</label>
+                <input id="rec-id" type="text" required maxlength="64" placeholder="e.g., REF-101" />
+              </div>
+              <div class="form-group">
+                <label for="rec-label">Overlap Label (Optional)</label>
+                <input id="rec-label" type="text" maxlength="100" placeholder="e.g., domain_a (optional)" />
+              </div>
+              <div class="form-group span-2">
+                <label for="rec-title">Project Title *</label>
+                <input id="rec-title" type="text" required maxlength="300" placeholder="Reference project title" />
+              </div>
+              <div class="form-group span-2">
+                <label for="rec-abstract">Project Abstract *</label>
+                <textarea id="rec-abstract" rows="3" required maxlength="10000" placeholder="Reference project technical abstract..."></textarea>
+              </div>
+              <div class="span-2">
+                <button class="btn btn-secondary" type="submit">Add Reference Record</button>
+              </div>
+            </form>
+          </article>
+
+          <!-- Reference Corpus Table -->
+          <article class="card section-block">
+            <div class="section-header">
+              <div>
+                <div class="card-label">STORED REFERENCE CORPUS</div>
+                <h2>Reference Records</h2>
+              </div>
+              <input id="dataset-search" type="search" class="compact-search" placeholder="Filter records..." aria-label="Filter reference records" />
+            </div>
+            <div id="dataset-records-table"></div>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirm-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <h3 id="modal-title">Confirm Action</h3>
+      <p id="modal-message" class="muted-text"></p>
+      <div class="modal-actions">
+        <button id="modal-cancel-btn" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="modal-confirm-btn" class="btn btn-primary" type="button">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Stack -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/charts.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

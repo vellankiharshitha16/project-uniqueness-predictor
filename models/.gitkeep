@@ -1,0 +1,5 @@
+# Models Directory
+
+Trained supervised classifier artifacts (`classifier_bundle.joblib`, `model_metadata.json`) are saved here at runtime when a user trains the model on valid labeled data.
+
+Generated model artifacts are excluded from version control via `.gitignore`.
