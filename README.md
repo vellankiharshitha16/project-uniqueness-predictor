@@ -1,94 +1,121 @@
 # Project Uniqueness Predictor
 
-Project Uniqueness Predictor is a hybrid AI-powered project similarity and research discovery application that evaluates thematic overlap across academic and engineering domains by combining local NLP/TF-IDF matching, Sentence Transformer semantic embeddings, and external scholarly search.
+Project Uniqueness Predictor is a full-stack hybrid AI similarity and research discovery application that evaluates the thematic originality of academic and technical project ideas across any domain using local TF-IDF matching, Sentence Transformer semantic embeddings, external scholarly APIs, and Google Gemini evaluation.
 
-## Why I Built This Project
+## Problem Statement
 
-Students and researchers often begin proposals without knowing whether closely related projects or published studies already exist across literature and past repositories. I built this system to provide a fast, transparent pre-screening tool that surfaces local reference matches, conceptual similarities, and scholarly publications before a proposal is finalized.
+Students and researchers frequently commit to project proposals without knowing how closely their idea overlaps with existing academic projects or published literature. Manual searching across repositories and paper indexes is fragmented and time-consuming. This application unifies local corpus screening, semantic comparison, external research discovery, and structured qualitative review into a single workflow.
 
 ## Key Features
 
-- **All-Domain Submission**: Accepts project titles and abstracts across any technical or academic domain (AI/ML, IoT, Healthcare, Agriculture, Cybersecurity, Robotics, Environmental Engineering, Education, Blockchain, and more).
-- **Local TF-IDF Similarity**: Computes separate title and abstract TF-IDF cosine similarities against the SQLite reference dataset and highlights shared vocabulary.
-- **Semantic Embeddings (`all-MiniLM-L6-v2`)**: Uses a pretrained Sentence Transformer model to detect meaning-based similarity beyond exact keyword overlap, with SQLite embedding caching and lazy initialization.
-- **External Scholarly Discovery**: Queries **OpenAlex**, **Crossref**, and **arXiv** concurrently via official APIs, normalizes and deduplicates results by DOI/ID/title, and preserves original publication URLs.
-- **Unified Hybrid Ranking**: Combines active local and external signals into a documented heuristic score while keeping keyword similarity, semantic similarity, external relevance, and supervised classification clearly separated.
-- **Optional Supervised Classification**: Trains Logistic Regression or Calibrated Linear SVM strictly when valid `overlap_label` data is provided, reporting honest untrained status otherwise.
-- **Day & Night Research Console**: Features Warm Porcelain (Day) and Midnight Graphite (Night) themes with `localStorage` persistence, responsive layout, analysis history, CSV dataset management, and Markdown/CSV exports.
+- **All-Domain Analysis**: Accepts project titles and abstracts from any academic or engineering discipline without requiring labeled training datasets or supervised classifier training.
+- **Local TF-IDF Similarity**: Evaluates title and abstract n-gram overlap against the stored SQLite reference dataset with shared-term explanations.
+- **Semantic Similarity (`all-MiniLM-L6-v2`)**: Detects conceptual similarity beyond exact wording using pretrained Sentence Transformer embeddings cached in SQLite.
+- **External Research Discovery**: Searches **OpenAlex**, **Crossref**, and **arXiv** concurrently, normalizes and deduplicates records by DOI/ID/title, and displays clickable source links.
+- **Google Gemini 13-Section Report**: Synthesizes measured similarity scores and retrieved scholarly evidence via `google-genai` into a structured 13-section qualitative report without fabricating citations.
+- **Independent Dataset Management**: Supports CSV upload/validation, duplicate detection, adding, editing, deleting, and exporting reference records.
+- **Dual-Theme Research Console**: Includes Midnight Graphite (Night) and Warm Porcelain (Day) themes with `localStorage` persistence, live provider telemetry, analysis history, and Markdown/CSV exports.
 
-## Technology Stack
+## System Architecture
 
-- **Python, FastAPI & Pydantic**: Serves the modular REST API, input validation, centralized error handling, and Swagger documentation.
-- **Uvicorn**: Runs the ASGI backend server and serves the frontend console.
-- **Scikit-learn, Pandas & NumPy**: Powers TF-IDF feature extraction, cosine similarity, CSV validation, and optional supervised classification.
-- **Sentence Transformers (`sentence-transformers/all-MiniLM-L6-v2`)**: Generates domain-neutral dense semantic embeddings for conceptual similarity matching.
-- **HTTPX**: Executes asynchronous, timeout-bounded concurrent requests to OpenAlex, Crossref, and arXiv.
-- **SQLite**: Persists reference datasets, cached embeddings, deduplicated external publications, query caches, and analysis history.
-- **HTML5, CSS3 & Vanilla JavaScript (Fetch API)**: Renders the dual-theme interface and theme-aware SVG charts without frontend frameworks.
-- **Pytest & FastAPI TestClient**: Validates NLP preprocessing, mocked external API error handling, deduplication, hybrid ranking, database persistence, and graceful degradation.
+1. **Frontend Console (`frontend/`)**: HTML5, CSS3, and Vanilla JavaScript SPA communicating with FastAPI via Fetch API and rendering theme-aware SVG charts.
+2. **Backend API (`backend/app/api/routes.py`)**: Modular FastAPI router exposing analysis, research search, Gemini status, history, and dataset endpoints.
+3. **Hybrid NLP & ML Pipeline (`backend/app/ml/`)**: Preprocessing, dual-field TF-IDF similarity, Sentence Transformer semantic engine, and normalized hybrid ranking.
+4. **Research Providers (`backend/app/research/`)**: Async `httpx` clients for OpenAlex, Crossref, and arXiv with DOI/title deduplication and SQLite query caching.
+5. **Gemini Service (`backend/app/services/gemini_service.py`)**: Official `google-genai` integration enforcing Pydantic-validated 13-section structured output.
+6. **Persistence (`backend/app/database/`)**: SQLite database storing reference projects, cached embeddings, deduplicated publications, query caches, and analysis history.
 
-## How Hybrid Analysis Works
+## Technologies and Roles
 
-1. **Local TF-IDF Analysis**: Preprocesses titles and abstracts (preserving technical symbols such as `C++`, `C#`, `.NET`, `TF-IDF`, and hyphenated terms) and ranks local dataset matches.
-2. **Semantic Similarity**: Lazily loads `sentence-transformers/all-MiniLM-L6-v2`, caches reference embeddings in SQLite keyed by content hash, and computes cosine similarity against both local projects and discovered publications.
-3. **External Scholarly Discovery**: Builds a domain-neutral query from the submission and queries OpenAlex, Crossref, and arXiv in parallel with caching, rate-limit handling, and DOI/title deduplication.
-4. **Hybrid Ranking & Graceful Degradation**: Normalizes weights across whichever sources are active and computes `Uniqueness Indicator = 100 - Overall Heuristic Ranking`. If external APIs time out or the semantic model cannot load, local TF-IDF analysis continues functioning.
+- **Python, FastAPI & Pydantic**: REST API routing, schema validation, centralized error handling, and Swagger documentation.
+- **Uvicorn**: ASGI server serving backend routes and frontend static assets.
+- **Scikit-learn, Pandas & NumPy**: TF-IDF vectorization, cosine similarity, CSV validation, and hybrid score normalization.
+- **Sentence Transformers (`sentence-transformers/all-MiniLM-L6-v2`)**: Pretrained dense semantic embeddings.
+- **Google GenAI SDK (`google-genai`)**: Structured 13-section qualitative research evaluation powered by Gemini.
+- **HTTPX**: Asynchronous concurrent requests to OpenAlex, Crossref, and arXiv.
+- **SQLite**: Local persistent storage for reference datasets, caches, and historical reports.
+- **Pytest & FastAPI TestClient**: Automated unit and integration tests with mocked external APIs and Gemini responses.
 
-## External Research Sources
+## Analysis Workflow (12 Steps)
 
-- **OpenAlex API (`https://api.openalex.org/works`)**: Retrieves scholarly works, authors, publication years, DOIs, and reconstructs abstracts from `abstract_inverted_index`.
-- **Crossref REST API (`https://api.crossref.org/works`)**: Retrieves DOI-registered metadata, publication dates, authors, and cleaned abstracts.
-- **arXiv API (`https://export.arxiv.org/api/query`)**: Retrieves open-access preprints across all arXiv subject categories via Atom 1.0 XML.
+1. User submits project title and abstract.
+2. Backend validates input bounds and structure.
+3. NLP preprocessing normalizes text while preserving technical terms (`C++`, `C#`, `.NET`, `TF-IDF`, hyphenated tokens).
+4. Local TF-IDF cosine similarity runs against the SQLite reference dataset.
+5. Sentence Transformer semantic similarity compares dense embeddings (with SQLite caching and timeout fallback).
+6. OpenAlex, Crossref, and arXiv are queried concurrently for related publications.
+7. Strongest local, semantic, and external evidence is deduplicated and ranked.
+8. Project context and retrieved evidence are sent to Google Gemini.
+9. Gemini generates an evidence-based 13-section evaluation.
+10. Backend validates the structured Gemini JSON output against Pydantic schemas.
+11. The complete report is saved to SQLite `analysis_history`.
+12. Measured scores, retrieved records, methodology statuses, and Gemini's qualitative report are returned to the frontend.
 
-## How to Run
-
-### 1. Create a virtual environment and install dependencies
+## Local Installation & Environment Setup
 
 ```bash
 python -m venv .venv
 ```
 
-Activate the environment:
+Activate the virtual environment:
+- Windows (PowerShell): `.\.venv\Scripts\Activate.ps1`
+- macOS / Linux: `source .venv/bin/activate`
 
-- Windows (PowerShell):
-  ```powershell
-  .\.venv\Scripts\Activate.ps1
-  ```
-- macOS / Linux:
-  ```bash
-  source .venv/bin/activate
-  ```
-
-Install packages:
+Install dependencies:
 
 ```bash
 pip install -r backend/requirements.txt
 ```
 
-### 2. Configure environment variables (optional)
+Create `.env` from `.env.example` and configure your Gemini key:
 
-Copy `.env.example` to `.env` to customize semantic model settings, external API timeouts, `OPENALEX_API_KEY`, `RESEARCH_CONTACT_EMAIL`, or hybrid ranking weights.
+```ini
+APP_ENV=development
+GEMINI_API_KEY=your_google_gemini_api_key
+GEMINI_MODEL=gemini-3.8-flash
+```
 
-### 3. Start the application
+Never commit `.env` or real API keys to Git.
+
+## Running Frontend and Backend
 
 ```bash
 cd backend
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Open `http://127.0.0.1:8000/` for the console or `http://127.0.0.1:8000/docs` for Swagger API docs.
+- Web Console: `http://127.0.0.1:8000/`
+- Swagger API Docs: `http://127.0.0.1:8000/docs`
 
-### 4. Run tests
+## Testing
 
-From the project root:
+Run unit and integration tests from the project root:
 
 ```bash
 pytest backend/tests -v
 ```
 
+Automated tests mock Gemini and external research APIs so they run offline without consuming API quota.
+
+## Render Deployment
+
+The backend is structured to deploy directly on Render (`https://project-uniqueness-predictor.onrender.com`):
+
+- **Build Command:** `pip install -r backend/requirements.txt`
+- **Start Command:** `cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Required Render Environment Variables:**
+  - `APP_ENV=production`
+  - `GEMINI_API_KEY=<your-gemini-api-key>`
+  - `GEMINI_MODEL=gemini-3.8-flash`
+  - `SEMANTIC_ENABLED=true` (set to `false` if running on a 512 MB free instance where PyTorch memory is constrained)
+  - `SEMANTIC_LOAD_TIMEOUT_SEC=15.0`
+  - `EXTERNAL_RESEARCH_ENABLED=true`
+  - `CORS_ORIGINS=https://project-uniqueness-predictor.onrender.com`
+- **SQLite Persistence Note on Render:** Render's default container filesystem is ephemeral across redeploys and restarts. To persist SQLite data (`backend/storage/uniqueness_predictor.db`) across deployments on Render, attach a Render Persistent Disk and point `DATABASE_PATH` to a path on that mounted disk (e.g., `/var/data/uniqueness_predictor.db`).
+
 ## Limitations
 
-- **Partial Coverage**: Results reflect only the stored SQLite corpus and sampled responses from OpenAlex, Crossref, and arXiv; they do not cover every university project, patent, or publication globally.
-- **Heuristic Originality Indicator**: A high uniqueness indicator is not proof of originality, and a high similarity score is not proof of plagiarism.
-- **First-Time Model Download**: Using `sentence-transformers/all-MiniLM-L6-v2` for the first time requires downloading the pretrained weights from Hugging Face; if offline, the system falls back to TF-IDF and external keyword matching.
-- **Supervised Classifier Dependency**: Category classification stays inactive until valid labeled training data (`overlap_label`) is uploaded and trained.
+- **Partial Coverage:** Comparisons reflect only the stored local reference dataset and sampled results from OpenAlex, Crossref, and arXiv—not all university projects, patents, or paywalled literature.
+- **Not Proof of Originality or Plagiarism:** Neither similarity percentages nor Gemini evaluations legally or scientifically prove originality or plagiarism.
+- **External Dependency & Memory Limits:** First-time loading of `all-MiniLM-L6-v2` downloads ~90 MB and requires sufficient RAM; if unavailable or timed out, local TF-IDF analysis continues functioning.
+- **Gemini Availability:** Qualitative 13-section reports require a valid `GEMINI_API_KEY` and active API quota; when unavailable, quantitative analysis still completes cleanly.

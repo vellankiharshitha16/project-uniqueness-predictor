@@ -37,10 +37,14 @@
     }
 
     if (!response.ok) {
-      const errMsg =
+      let errMsg =
         payload?.error?.message ||
         payload?.detail ||
         `Request failed with status ${response.status}.`;
+      if (!payload && (response.status === 502 || response.status === 504)) {
+        errMsg =
+          "Backend gateway timed out or restarted during processing. Local TF-IDF and cached models retry cleanly on your next request.";
+      }
       const err = new Error(errMsg);
       err.status = response.status;
       err.details = payload?.error?.details || null;
@@ -63,6 +67,7 @@
           project_abstract: projectAbstract,
           include_semantic: options.includeSemantic !== false,
           include_external_research: options.includeExternalResearch !== false,
+          include_gemini: options.includeGemini !== false,
         }),
       });
     },
@@ -78,8 +83,12 @@
       });
     },
 
-    getHybridStatus() {
-      return request("/api/hybrid/status");
+    getHybridStatus(verifyGemini = false) {
+      return request(`/api/hybrid/status?verify_gemini=${verifyGemini ? "true" : "false"}`);
+    },
+
+    getGeminiStatus(verify = true) {
+      return request(`/api/gemini/status?verify=${verify ? "true" : "false"}`);
     },
 
     getHistory({ search = "", uniquenessBand = "" } = {}) {
@@ -125,6 +134,17 @@
         method: "POST",
         body: JSON.stringify(record),
       });
+    },
+
+    updateDatasetRecord(projectId, record) {
+      return request(`/api/dataset/records/${encodeURIComponent(projectId)}`, {
+        method: "PUT",
+        body: JSON.stringify(record),
+      });
+    },
+
+    getDatasetExportUrl() {
+      return `${DEFAULT_API_BASE}/api/dataset/export`;
     },
 
     deleteDatasetRecord(projectId) {

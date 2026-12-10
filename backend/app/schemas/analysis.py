@@ -11,6 +11,7 @@ class AnalyzeRequest(BaseModel):
     project_abstract: str = Field(..., min_length=1, max_length=10000, description="Project abstract")
     include_semantic: bool = Field(default=True, description="Run SentenceTransformer semantic similarity")
     include_external_research: bool = Field(default=True, description="Query OpenAlex, Crossref, and arXiv")
+    include_gemini: bool = Field(default=True, description="Generate evidence-based evaluation via Google Gemini")
 
     @field_validator("project_title", "project_abstract")
     @classmethod
@@ -128,6 +129,35 @@ class MethodologyComponentStatus(BaseModel):
     detail: str
 
 
+class GeminiReportSections(BaseModel):
+    """Structured 13-section qualitative evaluation returned by Google Gemini."""
+
+    executive_summary: str
+    project_idea_understanding: str
+    overall_originality_assessment: str
+    local_dataset_similarity_findings: str
+    semantic_similarity_findings: str
+    related_research_publications: str
+    research_gap_analysis: str
+    potentially_novel_aspects: str
+    strengths_of_proposed_project: List[str]
+    weaknesses_and_limitations: List[str]
+    recommendations_for_improving_uniqueness: List[str]
+    suggested_future_enhancements: List[str]
+    final_conclusion: str
+
+
+class GeminiEvaluationSchema(BaseModel):
+    """Gemini execution status and structured evaluation report."""
+
+    available: bool
+    status: str
+    model: str
+    message: str
+    latency_ms: float = 0.0
+    report: Optional[GeminiReportSections] = None
+
+
 class AnalysisReport(BaseModel):
     """Complete analytical report returned by POST /api/analyze and GET /api/history/{id}."""
 
@@ -138,18 +168,19 @@ class AnalysisReport(BaseModel):
     project_abstract: str
     uniqueness: UniquenessSummary
     top_matches: List[SimilarProjectMatch]
-    classification: ClassificationResult
+    classification: Optional[ClassificationResult] = None
     statistics: AnalysisStatistics
     similarity_distribution: List[SimilarityDistributionBucket]
     recommendations: List[RecommendationItem]
     query_distinctive_terms: List[str]
-    # Hybrid extensions (optional defaults preserve backwards compatibility with stored reports)
+    # Hybrid & Gemini extensions (optional defaults preserve backwards compatibility with stored reports)
     hybrid_metrics: Optional[HybridMetricsSummary] = None
     local_matches: List[UnifiedMatchSchema] = Field(default_factory=list)
     semantic_matches: List[UnifiedMatchSchema] = Field(default_factory=list)
     external_publications: List[UnifiedMatchSchema] = Field(default_factory=list)
     methodology_statuses: List[MethodologyComponentStatus] = Field(default_factory=list)
     research_query_used: Optional[str] = None
+    gemini_evaluation: Optional[GeminiEvaluationSchema] = None
 
 
 class HistorySummaryItem(BaseModel):
@@ -162,8 +193,9 @@ class HistorySummaryItem(BaseModel):
     highest_similarity_percentage: float
     reference_count: int
     related_count: int
-    classifier_status: str
+    classifier_status: Optional[str] = "not_required"
     predicted_label: Optional[str] = None
+    analysis_mode: Optional[str] = "hybrid"
 
 
 class HistoryListResponse(BaseModel):

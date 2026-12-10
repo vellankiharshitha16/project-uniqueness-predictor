@@ -1,5 +1,6 @@
 """Data access repository for reference projects and analysis history."""
 
+import hashlib
 import json
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -139,13 +140,60 @@ class ProjectRepository:
             conn.commit()
             return cursor.rowcount > 0
 
-    def get_dataset_stats(self, min_samples: int, min_per_class: int) -> dict:
+    def update_reference_record(
+        self,
+        project_id: str,
+        project_title: str,
+        project_abstract: str,
+        overlap_label: Optional[str] = None,
+    ) -> Optional[dict]:
+        norm_title = normalize_text(project_title)
+        norm_abstract = normalize_text(project_abstract)
+        with self.db.get_connection() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE reference_projects
+                SET project_title = ?,
+                    project_abstract = ?,
+                    overlap_label = ?,
+                    normalized_title = ?,
+                    normalized_abstract = ?
+                WHERE project_id = ?
+                """,
+                (project_title, project_abstract, overlap_label, norm_title, norm_abstract, project_id),
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                return None
+            row = conn.execute(
+                """
+                SELECT project_id, project_title, project_abstract, overlap_label, source, created_at
+                FROM reference_projects
+                WHERE project_id = ?
+                """,
+                (project_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def export_reference_records(self) -> List[dict]:
+        with self.db.get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT project_id, project_title, project_abstract, overlap_label, source, created_at
+                FROM reference_projects
+                ORDER BY id ASC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_dataset_stats(self, min_samples: int = 12, min_per_class: int = 4) -> dict:
         with self.db.get_connection() as conn:
             rows = conn.execute(
                 """
                 SELECT project_id, project_title, project_abstract, overlap_label,
-                       normalized_title, normalized_abstract
+                       normalized_title, normalized_abstract, created_at
                 FROM reference_projects
+                ORDER BY project_id ASC
                 """
             ).fetchall()
 
@@ -160,14 +208,18 @@ class ProjectRepository:
                 "average_title_words": 0.0,
                 "average_abstract_words": 0.0,
                 "duplicate_content_groups": 0,
+                "dataset_version": "v0-empty",
+                "last_updated_at": None,
                 "eligible_for_supervised_training": False,
-                "training_eligibility_reason": "No reference records stored. Upload a CSV dataset first.",
+                "training_eligibility_reason": "Supervised classifier training is not required.",
             }
 
         labels: List[str] = []
         title_word_counts: List[int] = []
         abstract_word_counts: List[int] = []
         content_groups: Dict[tuple, int] = defaultdict(int)
+        hasher = hashlib.sha256()
+        latest_ts: Optional[str] = None
 
         for row in rows:
             lbl = row["overlap_label"]
@@ -176,29 +228,16 @@ class ProjectRepository:
             title_word_counts.append(len(row["project_title"].split()))
             abstract_word_counts.append(len(row["project_abstract"].split()))
             content_groups[(row["normalized_title"], row["normalized_abstract"])] += 1
+            hasher.update(f"{row['project_id']}:{row['normalized_title']}:{row['normalized_abstract']}|".encode("utf-8"))
+            created = row["created_at"]
+            if created and (latest_ts is None or created > latest_ts):
+                latest_ts = created
 
         label_dist = dict(sorted(Counter(labels).items()))
         labeled_records = len(labels)
         unlabeled_records = total_records - labeled_records
         duplicate_groups = sum(1 for cnt in content_groups.values() if cnt > 1)
-
-        eligible = True
-        reason = f"Dataset meets requirements for stratified supervised training ({labeled_records} labeled records)."
-        if labeled_records < min_samples:
-            eligible = False
-            reason = (
-                f"Requires at least {min_samples} labeled records with 'overlap_label' "
-                f"(currently {labeled_records})."
-            )
-        elif len(label_dist) < 2:
-            eligible = False
-            reason = "Requires at least 2 distinct 'overlap_label' classes."
-        else:
-            small_classes = {k: v for k, v in label_dist.items() if v < min_per_class}
-            if small_classes:
-                eligible = False
-                details = ", ".join(f"{k}: {v}" for k, v in small_classes.items())
-                reason = f"Each class needs at least {min_per_class} records ({details})."
+        dataset_version = f"v{total_records}-{hasher.hexdigest()[:8]}"
 
         return {
             "total_records": total_records,
@@ -209,8 +248,10 @@ class ProjectRepository:
             "average_title_words": round(sum(title_word_counts) / total_records, 1),
             "average_abstract_words": round(sum(abstract_word_counts) / total_records, 1),
             "duplicate_content_groups": duplicate_groups,
-            "eligible_for_supervised_training": eligible,
-            "training_eligibility_reason": reason,
+            "dataset_version": dataset_version,
+            "last_updated_at": latest_ts,
+            "eligible_for_supervised_training": False,
+            "training_eligibility_reason": "Supervised classifier training is not required; analysis uses TF-IDF, Semantic Embeddings, External Research, and Gemini.",
         }
 
     def find_duplicate_contents(self) -> List[str]:
@@ -227,7 +268,7 @@ class ProjectRepository:
         return [titles[0] for titles in counts.values() if len(titles) > 1]
 
     def save_analysis(self, report: dict) -> None:
-        classification = report["classification"]
+        classification = report.get("classification") or {}
         stats = report["statistics"]
         uniqueness = report["uniqueness"]
         analysis_mode = report.get("analysis_mode", "hybrid")
@@ -252,7 +293,7 @@ class ProjectRepository:
                     stats["reference_projects_analyzed"],
                     stats["potentially_related_projects"],
                     stats["processing_time_ms"],
-                    classification["status"],
+                    classification.get("status", "not_required"),
                     classification.get("predicted_label"),
                     classification.get("confidence_percentage"),
                     analysis_mode,
@@ -261,6 +302,18 @@ class ProjectRepository:
                 ),
             )
             conn.commit()
+
+    def get_latest_history_summary(self) -> Optional[dict]:
+        with self.db.get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT analysis_id, project_title, created_at, uniqueness_indicator, analysis_mode
+                FROM analysis_history
+                ORDER BY id DESC
+                LIMIT 1
+                """
+            ).fetchone()
+        return dict(row) if row else None
 
     def list_history(
         self,
@@ -294,7 +347,8 @@ class ProjectRepository:
                 f"""
                 SELECT analysis_id, project_title, created_at, uniqueness_indicator,
                        highest_similarity AS highest_similarity_percentage,
-                       reference_count, related_count, classifier_status, predicted_label
+                       reference_count, related_count, classifier_status, predicted_label,
+                       analysis_mode
                 FROM analysis_history
                 {where_sql}
                 ORDER BY id DESC

@@ -9,4 +9,6 @@ class HealthResponse(BaseModel):
     environment: str
     database_connected: bool
     reference_projects_count: int
-    classifier_trained: bool
+    gemini_configured: bool = False
+    gemini_model: str = ""
+    classifier_trained: bool = False

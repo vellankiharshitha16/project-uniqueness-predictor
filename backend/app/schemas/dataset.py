@@ -29,6 +29,30 @@ class ReferenceProjectCreate(BaseModel):
         return cleaned if cleaned else None
 
 
+class ReferenceProjectUpdate(BaseModel):
+    """Schema for editing an existing reference project record."""
+
+    project_title: str = Field(..., min_length=3, max_length=300)
+    project_abstract: str = Field(..., min_length=10, max_length=10000)
+    overlap_label: Optional[str] = Field(default=None, max_length=100)
+
+    @field_validator("project_title", "project_abstract")
+    @classmethod
+    def require_non_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be empty or whitespace.")
+        return cleaned
+
+    @field_validator("overlap_label")
+    @classmethod
+    def clean_optional_label(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned if cleaned else None
+
+
 class ReferenceProjectRecord(BaseModel):
     """Stored reference project representation."""
 
@@ -86,8 +110,10 @@ class DatasetStatsResponse(BaseModel):
     average_title_words: float
     average_abstract_words: float
     duplicate_content_groups: int
-    eligible_for_supervised_training: bool
-    training_eligibility_reason: str
+    dataset_version: str
+    last_updated_at: Optional[str] = None
+    eligible_for_supervised_training: bool = False
+    training_eligibility_reason: str = "Supervised training is not required for project analysis."
 
 
 class DatasetRecordsResponse(BaseModel):

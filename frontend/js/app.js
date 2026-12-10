@@ -106,18 +106,31 @@
     }
   }
 
-  async function refreshTelemetry() {
+  async function refreshTelemetry(verifyGemini = false) {
     try {
       const [health, hybrid] = await Promise.all([
         window.PredictorAPI.getHealth(),
-        window.PredictorAPI.getHybridStatus().catch(() => null),
+        window.PredictorAPI.getHybridStatus(verifyGemini).catch(() => null),
       ]);
       document.getElementById("sidebar-api-status").textContent =
         health.database_connected ? "Online" : "Degraded";
       document.getElementById("sidebar-corpus-count").textContent =
         `${health.reference_projects_count} docs`;
-      document.getElementById("sidebar-model-status").textContent =
-        health.classifier_trained ? "Trained" : "Untrained";
+
+      const geminiEl = document.getElementById("sidebar-gemini-status");
+      if (geminiEl) {
+        if (hybrid && hybrid.gemini) {
+          const g = hybrid.gemini;
+          geminiEl.textContent = g.connected
+            ? "Connected"
+            : g.status === "not_configured"
+              ? "Not Configured"
+              : String(g.status || "Error");
+        } else {
+          geminiEl.textContent = health.gemini_configured ? "Configured" : "Not Configured";
+        }
+      }
+
       const semEl = document.getElementById("sidebar-semantic-status");
       if (semEl && hybrid && hybrid.semantic) {
         const st = hybrid.semantic.state;
@@ -130,12 +143,22 @@
         };
         semEl.textContent = map[st] || st;
       }
+
+      window.PredictorUI.renderDashboardStatusGrid(
+        document.getElementById("dashboard-status-grid"),
+        hybrid
+      );
     } catch (_err) {
       document.getElementById("sidebar-api-status").textContent = "Offline";
       document.getElementById("sidebar-corpus-count").textContent = "--";
-      document.getElementById("sidebar-model-status").textContent = "--";
+      const geminiEl = document.getElementById("sidebar-gemini-status");
+      if (geminiEl) geminiEl.textContent = "--";
       const semEl = document.getElementById("sidebar-semantic-status");
       if (semEl) semEl.textContent = "--";
+      window.PredictorUI.renderDashboardStatusGrid(
+        document.getElementById("dashboard-status-grid"),
+        null
+      );
     }
   }
 
@@ -181,6 +204,7 @@
     const abstract = document.getElementById("input-abstract").value.trim();
     const includeSemantic = document.getElementById("opt-include-semantic")?.checked !== false;
     const includeExternalResearch = document.getElementById("opt-include-external")?.checked !== false;
+    const includeGemini = document.getElementById("opt-include-gemini")?.checked !== false;
     const submitBtn = document.getElementById("analyze-submit-btn");
     const loadingEl = document.getElementById("analyze-loading");
 
@@ -191,12 +215,13 @@
       const report = await window.PredictorAPI.analyzeProject(title, abstract, {
         includeSemantic,
         includeExternalResearch,
+        includeGemini,
       });
       state.currentReport = report;
       window.PredictorUI.renderAnalysisReport(report);
-      await refreshTelemetry();
+      await refreshTelemetry(false);
       navigateTo("results");
-      window.PredictorUI.showToast("Hybrid analysis completed and saved to history.");
+      window.PredictorUI.showToast("Analysis report generated and saved to history.");
     } catch (err) {
       window.PredictorUI.showToast(err.message || "Analysis failed.", true);
     } finally {
@@ -239,17 +264,26 @@
       });
     }
 
-    lines.push(``, `## Supervised Classification`);
-    if (report.classification.available) {
-      lines.push(`- Model: ${report.classification.model_type}`);
-      lines.push(`- Predicted Label: ${report.classification.predicted_label}`);
-      if (report.classification.confidence_supported) {
-        lines.push(`- Confidence: ${report.classification.confidence_percentage}%`);
-      }
-      lines.push(`- Explanation: ${report.classification.explanation}`);
+    lines.push(``, `## Google Gemini Qualitative Evaluation`);
+    if (report.gemini_evaluation && report.gemini_evaluation.available && report.gemini_evaluation.report) {
+      const g = report.gemini_evaluation.report;
+      lines.push(`- Model: ${report.gemini_evaluation.model}`);
+      lines.push(``, `### 1. Executive Summary`, g.executive_summary);
+      lines.push(``, `### 2. Project Idea Understanding`, g.project_idea_understanding);
+      lines.push(``, `### 3. Overall Originality Assessment`, g.overall_originality_assessment);
+      lines.push(``, `### 4. Local Dataset Similarity Findings`, g.local_dataset_similarity_findings);
+      lines.push(``, `### 5. Semantic Similarity Findings`, g.semantic_similarity_findings);
+      lines.push(``, `### 6. Related Research Publications`, g.related_research_publications);
+      lines.push(``, `### 7. Research Gap Analysis`, g.research_gap_analysis);
+      lines.push(``, `### 8. Potentially Novel Aspects`, g.potentially_novel_aspects);
+      lines.push(``, `### 9. Strengths`, ...g.strengths_of_proposed_project.map((x) => `- ${x}`));
+      lines.push(``, `### 10. Weaknesses & Limitations`, ...g.weaknesses_and_limitations.map((x) => `- ${x}`));
+      lines.push(``, `### 11. Recommendations for Improving Uniqueness`, ...g.recommendations_for_improving_uniqueness.map((x) => `- ${x}`));
+      lines.push(``, `### 12. Suggested Future Enhancements`, ...g.suggested_future_enhancements.map((x) => `- ${x}`));
+      lines.push(``, `### 13. Final Conclusion`, g.final_conclusion);
     } else {
-      lines.push(`- Status: Not trained`);
-      lines.push(`- Explanation: ${report.classification.explanation}`);
+      lines.push(`- Status: ${report.gemini_evaluation?.status || "unavailable"}`);
+      lines.push(`- Note: ${report.gemini_evaluation?.message || "No Gemini report generated."}`);
     }
 
     lines.push(``, `## Recommendations`);
@@ -355,32 +389,37 @@
     }
   }
 
+  function openEditRecordModal(rec) {
+    if (!rec) return;
+    document.getElementById("edit-rec-id").value = rec.project_id;
+    document.getElementById("edit-rec-title").value = rec.project_title;
+    document.getElementById("edit-rec-abstract").value = rec.project_abstract;
+    document.getElementById("edit-record-modal").classList.remove("hidden");
+  }
+
+  function closeEditRecordModal() {
+    document.getElementById("edit-record-modal").classList.add("hidden");
+  }
+
   async function loadDatasetView() {
     try {
       const search = document.getElementById("dataset-search").value;
-      const [stats, modelStatus, recordsRes] = await Promise.all([
+      const [stats, recordsRes] = await Promise.all([
         window.PredictorAPI.getDatasetStats(),
-        window.PredictorAPI.getModelStatus(),
         window.PredictorAPI.getDatasetRecords(search),
       ]);
 
       document.getElementById("ds-total").textContent = String(stats.total_records);
-      document.getElementById("ds-labeled").textContent = String(stats.labeled_records);
-      document.getElementById("ds-distinct-labels").textContent = String(stats.distinct_labels);
+      document.getElementById("ds-version").textContent = stats.dataset_version || "v0";
+      document.getElementById("ds-avg-words").textContent = String(stats.average_abstract_words ?? 0);
       document.getElementById("ds-duplicates").textContent = String(stats.duplicate_content_groups);
-
-      state.datasetEligibleForTraining = Boolean(stats.eligible_for_supervised_training);
-      document.getElementById("btn-train-model").disabled = !state.datasetEligibleForTraining;
-      document.getElementById("model-eligibility-note").textContent = stats.training_eligibility_reason;
-
-      window.PredictorUI.renderModelStatusPanel(
-        document.getElementById("model-status-panel"),
-        modelStatus
-      );
+      document.getElementById("ds-avg-title").textContent = String(stats.average_title_words ?? 0);
+      document.getElementById("ds-last-updated").textContent = window.PredictorUI.formatDate(stats.last_updated_at);
 
       window.PredictorUI.renderDatasetRecordsTable(
         document.getElementById("dataset-records-table"),
         recordsRes.records,
+        (rec) => openEditRecordModal(rec),
         async (projectId) => {
           const confirmed = await window.PredictorUI.confirmAction(
             "Remove Reference Record",
@@ -390,7 +429,7 @@
           try {
             await window.PredictorAPI.deleteDatasetRecord(projectId);
             window.PredictorUI.showToast(`Removed ${projectId}.`);
-            await refreshTelemetry();
+            await refreshTelemetry(false);
             loadDatasetView();
           } catch (err) {
             window.PredictorUI.showToast(err.message, true);
@@ -589,24 +628,51 @@
     document.getElementById("btn-preview-csv").addEventListener("click", () => runCsvUpload(true));
     document.getElementById("btn-import-csv").addEventListener("click", () => runCsvUpload(false));
 
-    // Supervised model training
-    document.getElementById("btn-train-model").addEventListener("click", async () => {
-      const algo = document.getElementById("model-algorithm-select").value;
-      const btn = document.getElementById("btn-train-model");
-      btn.disabled = true;
-      btn.textContent = "Training...";
-      try {
-        await window.PredictorAPI.trainModel(algo);
-        window.PredictorUI.showToast("Supervised classifier trained and persisted.");
-        await refreshTelemetry();
-        await loadDatasetView();
-      } catch (err) {
-        window.PredictorUI.showToast(err.message, true);
-      } finally {
-        btn.textContent = "Train Classifier";
-        btn.disabled = !state.datasetEligibleForTraining;
-      }
-    });
+    // Dashboard live connection verification button
+    const verifyDashBtn = document.getElementById("btn-verify-dashboard");
+    if (verifyDashBtn) {
+      verifyDashBtn.addEventListener("click", async () => {
+        verifyDashBtn.disabled = true;
+        verifyDashBtn.textContent = "Verifying...";
+        await refreshTelemetry(true);
+        verifyDashBtn.textContent = "Verify Connections";
+        verifyDashBtn.disabled = false;
+        window.PredictorUI.showToast("Live status verification refreshed.");
+      });
+    }
+
+    // Export Dataset CSV & Edit Modal
+    const exportDsBtn = document.getElementById("btn-export-dataset");
+    if (exportDsBtn) {
+      exportDsBtn.addEventListener("click", () => {
+        window.location.href = window.PredictorAPI.getDatasetExportUrl();
+      });
+    }
+    const editCancelBtn = document.getElementById("edit-modal-cancel-btn");
+    if (editCancelBtn) {
+      editCancelBtn.addEventListener("click", closeEditRecordModal);
+    }
+    const editForm = document.getElementById("edit-record-form");
+    if (editForm) {
+      editForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const pid = document.getElementById("edit-rec-id").value.trim();
+        const title = document.getElementById("edit-rec-title").value.trim();
+        const abstract = document.getElementById("edit-rec-abstract").value.trim();
+        try {
+          await window.PredictorAPI.updateDatasetRecord(pid, {
+            project_title: title,
+            project_abstract: abstract,
+          });
+          closeEditRecordModal();
+          window.PredictorUI.showToast(`Updated ${pid}.`);
+          await refreshTelemetry(false);
+          await loadDatasetView();
+        } catch (err) {
+          window.PredictorUI.showToast(err.message, true);
+        }
+      });
+    }
 
     // Add single reference record
     document.getElementById("add-record-form").addEventListener("submit", async (e) => {

@@ -24,6 +24,7 @@ from app.ml.similarity import SimilarityEngine
 from app.research.providers import ExternalResearchService
 from app.services.analysis_service import AnalysisService
 from app.services.dataset_service import DatasetService
+from app.services.gemini_service import GeminiService
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ class AppContainer:
     semantic_engine: SemanticSimilarityEngine
     research_service: ExternalResearchService
     hybrid_ranker: HybridRankingEngine
+    gemini_service: GeminiService
     classifier_manager: SupervisedClassifierManager
     analysis_service: AnalysisService
     dataset_service: DatasetService
@@ -55,6 +57,7 @@ def build_container(settings: Settings) -> AppContainer:
     )
     research_service = ExternalResearchService(settings=settings, repository=repository)
     hybrid_ranker = HybridRankingEngine(settings=settings)
+    gemini_service = GeminiService(settings=settings)
     classifier_manager = SupervisedClassifierManager(
         model_dir=settings.resolve_path(settings.MODEL_DIR),
         min_samples=settings.MIN_TRAINING_SAMPLES,
@@ -73,6 +76,7 @@ def build_container(settings: Settings) -> AppContainer:
         semantic_engine=semantic_engine,
         research_service=research_service,
         hybrid_ranker=hybrid_ranker,
+        gemini_service=gemini_service,
     )
     return AppContainer(
         settings=settings,
@@ -82,6 +86,7 @@ def build_container(settings: Settings) -> AppContainer:
         semantic_engine=semantic_engine,
         research_service=research_service,
         hybrid_ranker=hybrid_ranker,
+        gemini_service=gemini_service,
         classifier_manager=classifier_manager,
         analysis_service=analysis_service,
         dataset_service=dataset_service,
@@ -119,7 +124,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Accept"],
     )
 

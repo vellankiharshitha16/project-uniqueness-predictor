@@ -88,16 +88,32 @@
   }
 
   function renderAnalysisReport(report) {
-    document.getElementById("results-empty").classList.add("hidden");
-    document.getElementById("results-content").classList.remove("hidden");
+    const emptyEl = document.getElementById("results-empty");
+    const errBanner = document.getElementById("results-error-banner");
+    const contentEl = document.getElementById("results-content");
 
-    const u = report.uniqueness;
-    const stats = report.statistics;
-    const clf = report.classification;
+    emptyEl.classList.add("hidden");
+    if (errBanner) errBanner.classList.add("hidden");
 
-    document.getElementById("result-meta-id").textContent =
-      `REPORT ${report.analysis_id.slice(0, 8).toUpperCase()} · ${formatDate(report.created_at)}`;
-    document.getElementById("results-heading").textContent = report.project_title;
+    if (!report || !report.uniqueness || !report.statistics) {
+      contentEl.classList.add("hidden");
+      if (errBanner) {
+        errBanner.classList.remove("hidden");
+        document.getElementById("results-error-message").textContent =
+          "The analysis payload was incomplete or malformed. Please submit the project again.";
+      }
+      return;
+    }
+
+    try {
+      contentEl.classList.remove("hidden");
+
+      const u = report.uniqueness;
+      const stats = report.statistics;
+
+      document.getElementById("result-meta-id").textContent =
+        `REPORT ${String(report.analysis_id || "").slice(0, 8).toUpperCase()} · ${formatDate(report.created_at)}`;
+      document.getElementById("results-heading").textContent = report.project_title || "Untitled Project";
 
     // A. Uniqueness Indicator
     const score = Number(u.uniqueness_indicator || 0);
@@ -247,63 +263,10 @@
     // E. Analysis Methodology Statuses
     renderMethodologyStatuses(report.methodology_statuses || []);
 
-    // C. Supervised Classification
-    const clfEl = document.getElementById("res-classification-body");
-    if (!clf.available) {
-      clfEl.innerHTML = `
-        <div class="clf-status-box">
-          <div class="clf-pred-header">
-            <span class="clf-pred-label">Classifier Not Trained</span>
-            <span class="band-tag">UNAVAILABLE</span>
-          </div>
-          <p class="muted-text">${escapeHtml(clf.explanation)}</p>
-          <div style="margin-top: 12px;">
-            <button class="btn btn-sm btn-secondary" type="button" data-nav="dataset">
-              Configure Labeled Dataset &amp; Train
-            </button>
-          </div>
-        </div>
-      `;
-    } else {
-      const confBadge =
-        clf.confidence_supported && clf.confidence_percentage !== null
-          ? `<span class="band-tag">${Number(clf.confidence_percentage).toFixed(1)}% CONFIDENCE</span>`
-          : `<span class="band-tag">MARGIN-BASED</span>`;
+    // F. Google Gemini 13-Section Qualitative Report
+    renderGeminiReport(report.gemini_evaluation);
 
-      let probsHtml = "";
-      if (clf.confidence_supported && clf.class_probabilities) {
-        const rows = Object.entries(clf.class_probabilities)
-          .map(
-            ([label, prob]) => `
-            <div class="prob-row">
-              <span class="mono">${escapeHtml(label)}</span>
-              <div class="mini-bar-track">
-                <div class="mini-bar-fill" style="width: ${Math.min(100, prob)}%"></div>
-              </div>
-              <span class="mono" style="text-align:right;">${Number(prob).toFixed(1)}%</span>
-            </div>
-          `
-          )
-          .join("");
-        probsHtml = `<div class="prob-list">${rows}</div>`;
-      }
-
-      clfEl.innerHTML = `
-        <div class="clf-status-box">
-          <div class="clf-pred-header">
-            <div>
-              <div class="sub-label" style="margin-bottom: 2px;">${escapeHtml(clf.model_type || "Supervised Model")}</div>
-              <div class="clf-pred-label">${escapeHtml(clf.predicted_label)}</div>
-            </div>
-            ${confBadge}
-          </div>
-          <p class="muted-text">${escapeHtml(clf.explanation)}</p>
-          ${probsHtml}
-        </div>
-      `;
-    }
-
-    // E. Recommendations
+    // G. Automated Differentiation Recommendations
     const recEl = document.getElementById("res-recommendations-list");
     recEl.innerHTML = (report.recommendations || [])
       .map(
@@ -312,6 +275,173 @@
           <div class="rec-cat">${escapeHtml(rec.category)}</div>
           <div class="rec-title">${escapeHtml(rec.title)}</div>
           <div class="rec-detail">${escapeHtml(rec.detail)}</div>
+        </div>
+      `
+      )
+      .join("");
+    } catch (renderErr) {
+      contentEl.classList.add("hidden");
+      if (errBanner) {
+        errBanner.classList.remove("hidden");
+        document.getElementById("results-error-message").textContent =
+          `Failed to render report: ${renderErr.message || "Unexpected rendering error."}`;
+      }
+    }
+  }
+
+  function renderGeminiReport(geminiEval) {
+    const container = document.getElementById("res-gemini-report-body");
+    const badge = document.getElementById("res-gemini-badge");
+    if (!container || !badge) return;
+
+    if (!geminiEval) {
+      badge.textContent = "LEGACY REPORT";
+      container.innerHTML = `
+        <div class="clf-status-box">
+          <p class="muted-text">This archived report was generated before Google Gemini evaluation was enabled.</p>
+        </div>
+      `;
+      return;
+    }
+
+    badge.textContent = `${String(geminiEval.status || "unavailable").toUpperCase()} · ${geminiEval.model || "Gemini"}`;
+
+    if (!geminiEval.available || !geminiEval.report) {
+      container.innerHTML = `
+        <div class="clf-status-box">
+          <div class="clf-pred-header">
+            <span class="clf-pred-label" style="font-size: 15px;">Gemini Qualitative Evaluation Unavailable</span>
+            <span class="band-tag">${escapeHtml(String(geminiEval.status || "unavailable").toUpperCase())}</span>
+          </div>
+          <p class="muted-text">${escapeHtml(geminiEval.message || "Gemini report could not be generated.")}</p>
+          <p class="muted-text" style="font-size: 12px; margin-top: 8px;">
+            Measured TF-IDF, semantic similarity, and external research discovery sections above remain fully grounded and available.
+          </p>
+        </div>
+      `;
+      return;
+    }
+
+    const r = geminiEval.report;
+    const textSections = [
+      { title: "1. Executive Summary", text: r.executive_summary, full: true },
+      { title: "2. Project Idea Understanding", text: r.project_idea_understanding },
+      { title: "3. Overall Originality Assessment", text: r.overall_originality_assessment },
+      { title: "4. Local Dataset Similarity Findings", text: r.local_dataset_similarity_findings },
+      { title: "5. Semantic Similarity Findings", text: r.semantic_similarity_findings },
+      { title: "6. Related Research Publications", text: r.related_research_publications },
+      { title: "7. Research Gap Analysis", text: r.research_gap_analysis },
+      { title: "8. Potentially Novel Aspects", text: r.potentially_novel_aspects, full: true },
+    ];
+
+    const listSections = [
+      { title: "9. Strengths of the Proposed Project", items: r.strengths_of_proposed_project },
+      { title: "10. Weaknesses and Limitations", items: r.weaknesses_and_limitations },
+      { title: "11. Recommendations for Improving Uniqueness", items: r.recommendations_for_improving_uniqueness },
+      { title: "12. Suggested Future Enhancements", items: r.suggested_future_enhancements },
+    ];
+
+    const textHtml = textSections
+      .map(
+        (s) => `
+        <div class="gemini-section-card${s.full ? " span-full" : ""}">
+          <div class="gemini-section-title">${escapeHtml(s.title)}</div>
+          <div class="gemini-section-text">${escapeHtml(s.text)}</div>
+        </div>
+      `
+      )
+      .join("");
+
+    const listHtml = listSections
+      .map(
+        (s) => `
+        <div class="gemini-section-card">
+          <div class="gemini-section-title">${escapeHtml(s.title)}</div>
+          <ul class="gemini-list">
+            ${(s.items || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}
+          </ul>
+        </div>
+      `
+      )
+      .join("");
+
+    const conclusionHtml = `
+      <div class="gemini-section-card span-full">
+        <div class="gemini-section-title">13. Final Conclusion</div>
+        <div class="gemini-section-text">${escapeHtml(r.final_conclusion)}</div>
+      </div>
+    `;
+
+    container.innerHTML = `
+      <div class="notice-banner" style="margin-bottom: 14px;">
+        <strong>Evidence-Grounded Synthesis (${escapeHtml(geminiEval.model)} · ${Number(geminiEval.latency_ms || 0).toFixed(0)} ms):</strong>
+        Qualitative commentary generated from retrieved matches and measured scores. Not a substitute for peer review.
+      </div>
+      <div class="gemini-report-grid">
+        ${textHtml}
+        ${listHtml}
+        ${conclusionHtml}
+      </div>
+    `;
+  }
+
+  function renderDashboardStatusGrid(container, hybrid) {
+    if (!container) return;
+    if (!hybrid) {
+      container.innerHTML = `
+        <div class="method-card">
+          <div class="method-card-top">
+            <span class="method-name">Backend API</span>
+            <span class="band-tag">UNREACHABLE</span>
+          </div>
+          <div class="method-detail">Unable to load live component status.</div>
+        </div>
+      `;
+      return;
+    }
+
+    const g = hybrid.gemini || {};
+    const sem = hybrid.semantic || {};
+    const ext = hybrid.external_research || {};
+    const latest = hybrid.latest_analysis;
+
+    const cards = [
+      {
+        name: "Gemini API Connection",
+        status: g.connected ? "CONNECTED" : String(g.status || "not_configured").toUpperCase(),
+        detail: `${g.model || "No model"} — ${g.message || ""}`,
+      },
+      {
+        name: "Semantic Model",
+        status: String(sem.state || "not_loaded").toUpperCase(),
+        detail: `${sem.model_name || "all-MiniLM-L6-v2"} (${sem.cached_embeddings_count || 0} cached)`,
+      },
+      {
+        name: "Reference Dataset",
+        status: `${hybrid.local_dataset_records || 0} RECORDS`,
+        detail: `Version ${hybrid.dataset_version || "v0"} · No classifier training required`,
+      },
+      {
+        name: "OpenAlex / Crossref / arXiv",
+        status: ext.enabled ? "ENABLED" : "DISABLED",
+        detail: `${ext.stored_publications_count || 0} cached publications · ${ext.timeout_seconds || 8}s timeout`,
+      },
+      {
+        name: "Latest Analysis",
+        status: latest ? `${Number(latest.uniqueness_indicator).toFixed(1)}% UNIQ` : "NONE YET",
+        detail: latest ? `${latest.project_title} (${formatDate(latest.created_at)})` : "Submit a project to generate your first report.",
+      },
+    ];
+
+    container.innerHTML = cards
+      .map(
+        (c) => `
+        <div class="method-card">
+          <div class="method-card-top">
+            <span class="method-name">${escapeHtml(c.name)}</span>
+            <span class="band-tag">${escapeHtml(c.status)}</span>
+          </div>
+          <div class="method-detail">${escapeHtml(c.detail)}</div>
         </div>
       `
       )
@@ -331,9 +461,13 @@
 
     const rowsHtml = items
       .map((item) => {
-        const clfText = item.predicted_label
-          ? escapeHtml(item.predicted_label)
-          : "Untrained";
+        const modeText = escapeHtml(
+          item.analysis_mode === "hybrid_gemini"
+            ? "Hybrid + Gemini"
+            : item.analysis_mode === "hybrid"
+              ? "Hybrid"
+              : "Local TF-IDF"
+        );
         return `
           <tr>
             <td>
@@ -343,7 +477,7 @@
             <td class="mono" style="font-size: 12px;">${escapeHtml(formatDate(item.created_at))}</td>
             <td class="mono">${Number(item.uniqueness_indicator).toFixed(1)}%</td>
             <td class="mono">${Number(item.highest_similarity_percentage).toFixed(1)}%</td>
-            <td><span class="chip">${clfText}</span></td>
+            <td><span class="chip">${modeText}</span></td>
             <td>
               <div class="table-actions">
                 <button class="btn btn-sm btn-secondary js-view-history" data-id="${escapeHtml(item.analysis_id)}" type="button">View Report</button>
@@ -364,7 +498,7 @@
               <th>Analysis Date</th>
               <th>Uniqueness</th>
               <th>Max Similarity</th>
-              <th>Classification</th>
+              <th>Mode</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -484,7 +618,7 @@
     `;
   }
 
-  function renderDatasetRecordsTable(container, records, onDelete) {
+  function renderDatasetRecordsTable(container, records, onEdit, onDelete) {
     if (!records || records.length === 0) {
       container.innerHTML = `
         <div class="empty-state">
@@ -504,10 +638,12 @@
             <div style="font-weight: 500; color: var(--text-primary);">${escapeHtml(rec.project_title)}</div>
             <div class="muted-text" style="font-size: 12px;">${escapeHtml(rec.project_abstract.slice(0, 110))}${rec.project_abstract.length > 110 ? "..." : ""}</div>
           </td>
-          <td>${rec.overlap_label ? `<span class="chip">${escapeHtml(rec.overlap_label)}</span>` : `<span class="muted-text">Unlabeled</span>`}</td>
           <td class="mono" style="font-size: 11.5px;">${escapeHtml(rec.source)}</td>
           <td>
-            <button class="btn btn-sm btn-ghost js-del-record" data-id="${escapeHtml(rec.project_id)}" type="button">Remove</button>
+            <div class="table-actions">
+              <button class="btn btn-sm btn-secondary js-edit-record" data-id="${escapeHtml(rec.project_id)}" type="button">Edit</button>
+              <button class="btn btn-sm btn-ghost js-del-record" data-id="${escapeHtml(rec.project_id)}" type="button">Remove</button>
+            </div>
           </td>
         </tr>
       `
@@ -521,9 +657,8 @@
             <tr>
               <th>Project ID</th>
               <th>Title &amp; Abstract</th>
-              <th>Overlap Label</th>
               <th>Source</th>
-              <th>Action</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
@@ -531,6 +666,10 @@
       </div>
     `;
 
+    const recordMap = new Map(records.map((r) => [r.project_id, r]));
+    container.querySelectorAll(".js-edit-record").forEach((btn) => {
+      btn.addEventListener("click", () => onEdit(recordMap.get(btn.dataset.id)));
+    });
     container.querySelectorAll(".js-del-record").forEach((btn) => {
       btn.addEventListener("click", () => onDelete(btn.dataset.id));
     });
@@ -702,6 +841,7 @@
     showToast,
     confirmAction,
     renderAnalysisReport,
+    renderDashboardStatusGrid,
     renderExternalPublications,
     renderMethodologyStatuses,
     renderHistoryTable,

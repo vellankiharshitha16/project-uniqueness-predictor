@@ -80,10 +80,29 @@ class ResearchStatusResponse(BaseModel):
     providers: List[Dict[str, Any]]
 
 
+class GeminiStatusResponse(BaseModel):
+    configured: bool
+    connected: bool
+    status: str
+    model: str
+    message: str
+
+
+class LatestAnalysisSummary(BaseModel):
+    analysis_id: str
+    project_title: str
+    created_at: str
+    uniqueness_indicator: float
+    analysis_mode: str
+
+
 class HybridStatusResponse(BaseModel):
     tfidf_available: bool
     local_dataset_records: int
+    dataset_version: str = "empty"
     semantic: SemanticStatusResponse
     external_research: ResearchStatusResponse
-    classifier_trained: bool
+    gemini: GeminiStatusResponse
+    latest_analysis: Optional[LatestAnalysisSummary] = None
+    classifier_trained: bool = False
     ranking_weights: Dict[str, float]

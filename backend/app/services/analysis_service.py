@@ -1,15 +1,14 @@
-"""Service orchestrating hybrid NLP preprocessing, TF-IDF, semantic embeddings, external research, classification, and persistence."""
+"""Service orchestrating the 12-step hybrid evaluation pipeline with Google Gemini."""
 
 import asyncio
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from app.core.config import Settings
 from app.core.exceptions import ValidationAppError
 from app.database.repository import ProjectRepository
-from app.ml.classifier import SupervisedClassifierManager
 from app.ml.hybrid_ranking import HybridRankingEngine, HybridRankingResult
 from app.ml.preprocessing import preprocess_text
 from app.ml.semantic import SemanticSimilarityEngine
@@ -21,6 +20,7 @@ from app.research.providers import (
     RawPublicationRecord,
     build_research_query,
 )
+from app.services.gemini_service import GeminiEvaluationResult, GeminiService
 
 
 def _build_recommendations(
@@ -127,17 +127,18 @@ def _build_recommendations(
 
 
 class AnalysisService:
-    """Coordinates hybrid project submission validation, ML inference, external discovery, and SQLite persistence."""
+    """Coordinates the 12-step hybrid evaluation workflow and SQLite persistence."""
 
     def __init__(
         self,
         settings: Settings,
         repository: ProjectRepository,
         similarity_engine: SimilarityEngine,
-        classifier_manager: SupervisedClassifierManager,
+        classifier_manager: Any = None,
         semantic_engine: Optional[SemanticSimilarityEngine] = None,
         research_service: Optional[ExternalResearchService] = None,
         hybrid_ranker: Optional[HybridRankingEngine] = None,
+        gemini_service: Optional[GeminiService] = None,
     ) -> None:
         self.settings = settings
         self.repository = repository
@@ -146,6 +147,7 @@ class AnalysisService:
         self.semantic_engine = semantic_engine
         self.research_service = research_service
         self.hybrid_ranker = hybrid_ranker or HybridRankingEngine(settings)
+        self.gemini_service = gemini_service
 
     async def analyze_project(
         self,
@@ -153,9 +155,11 @@ class AnalysisService:
         project_abstract: str,
         include_semantic: bool = True,
         include_external_research: bool = True,
+        include_gemini: bool = True,
     ) -> dict:
         start_time = time.perf_counter()
 
+        # STEPS 1-3: Validate input and run NLP preprocessing
         cleaned_title = project_title.strip()
         cleaned_abstract = project_abstract.strip()
 
@@ -181,7 +185,7 @@ class AnalysisService:
 
         references = self.repository.get_all_reference_inputs()
 
-        # 1. Local TF-IDF Similarity (always runs locally)
+        # STEP 4: Local TF-IDF Similarity
         sim_result = self.similarity_engine.analyze(
             query_title=cleaned_title,
             query_abstract=cleaned_abstract,
@@ -190,20 +194,34 @@ class AnalysisService:
             related_threshold=self.settings.RELATED_SIMILARITY_THRESHOLD,
         )
 
-        # 2. Local Semantic Similarity & 3. External Scholarly Discovery (concurrent when enabled)
+        # STEP 5 & 6: Concurrent Sentence Transformer Semantic Similarity + External Research (OpenAlex, Crossref, arXiv)
         research_query = build_research_query(cleaned_title, cleaned_abstract)
+        semantic_note: Optional[str] = None
 
         async def _run_semantic():
+            nonlocal semantic_note
             if not include_semantic or self.semantic_engine is None or not self.settings.SEMANTIC_ENABLED:
                 return [], {}, False
-            return await asyncio.to_thread(
-                self.semantic_engine.rank_local_references,
-                cleaned_title,
-                cleaned_abstract,
-                references,
-                self.repository,
-                self.settings.TOP_MATCHES_LIMIT,
-            )
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(
+                        self.semantic_engine.rank_local_references,
+                        cleaned_title,
+                        cleaned_abstract,
+                        references,
+                        self.repository,
+                        self.settings.TOP_MATCHES_LIMIT,
+                    ),
+                    timeout=self.settings.SEMANTIC_LOAD_TIMEOUT_SEC,
+                )
+            except asyncio.TimeoutError:
+                semantic_note = (
+                    f"Semantic embedding model exceeded {self.settings.SEMANTIC_LOAD_TIMEOUT_SEC:.0f}s load timeout; "
+                    "TF-IDF keyword analysis remained active."
+                )
+                return [], {}, False
+            except Exception:
+                return [], {}, False
 
         async def _run_external() -> List[ProviderFetchResult]:
             if (
@@ -219,7 +237,7 @@ class AnalysisService:
             _run_external(),
         )
 
-        # Deduplicate external publications across providers and persist unique records
+        # STEP 7: Collect, deduplicate, and rank strongest evidence across sources
         raw_pubs: List[RawPublicationRecord] = []
         for p_res in provider_results:
             raw_pubs.extend(p_res.records)
@@ -227,7 +245,6 @@ class AnalysisService:
         if deduped_pubs:
             self.repository.upsert_external_publications(deduped_pubs)
 
-        # 4. Hybrid Ranking Engine
         hybrid_result = self.hybrid_ranker.rank(
             query_title=cleaned_title,
             query_abstract=cleaned_abstract,
@@ -240,23 +257,42 @@ class AnalysisService:
             top_k=self.settings.TOP_MATCHES_LIMIT,
         )
 
-        # 5. Supervised Classifier (preserved strictly separate from similarity)
-        clf_result = self.classifier_manager.predict(cleaned_title, cleaned_abstract)
+        # STEPS 8-10: Send retrieved evidence to Google Gemini and validate structured 13-section report
+        evidence_bundle = self._build_gemini_evidence_bundle(
+            sim_result=sim_result,
+            hybrid_result=hybrid_result,
+            provider_results=provider_results,
+            semantic_available=semantic_available,
+        )
+
+        if not include_gemini or self.gemini_service is None:
+            gemini_result = GeminiEvaluationResult(
+                available=False,
+                status="disabled",
+                model=self.settings.GEMINI_MODEL,
+                message="Gemini qualitative evaluation was skipped for this request.",
+            )
+        else:
+            gemini_result = await self.gemini_service.generate_report(
+                project_title=cleaned_title,
+                project_abstract=cleaned_abstract,
+                evidence_bundle=evidence_bundle,
+            )
+
         elapsed_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
 
-        # 6. Build Honest Component Methodology Statuses
         methodology_statuses = self._build_methodology_statuses(
             sim_result=sim_result,
             include_semantic=include_semantic,
             semantic_available=semantic_available,
+            semantic_note=semantic_note,
             include_external=include_external_research,
             provider_results=provider_results,
-            clf_available=clf_result.available,
-            clf_status=clf_result.status,
+            gemini_result=gemini_result,
         )
 
-        is_hybrid_active = semantic_available or bool(deduped_pubs)
-        analysis_mode = "hybrid" if is_hybrid_active else "local_tfidf"
+        is_hybrid_active = semantic_available or bool(deduped_pubs) or gemini_result.available
+        analysis_mode = "hybrid_gemini" if gemini_result.available else ("hybrid" if is_hybrid_active else "local_tfidf")
 
         overall_sim = hybrid_result.overall_heuristic_ranking
         uniqueness_val = hybrid_result.uniqueness_indicator
@@ -290,10 +326,9 @@ class AnalysisService:
                 "calculation_formula": formula,
                 "explanation": uniqueness_explanation,
                 "disclaimer": (
-                    "Important: This indicator is a heuristic estimate derived from the local reference dataset "
-                    "and sampled external APIs (OpenAlex, Crossref, arXiv when enabled). These sources do not "
-                    "cover all projects or publications globally. Low similarity is not proof of originality, "
-                    "and high similarity is not proof of plagiarism."
+                    "Important: Measured similarity scores and Gemini qualitative insights are heuristic screening "
+                    "aids based on the local reference corpus and sampled external APIs (OpenAlex, Crossref, arXiv). "
+                    "They do not cover all projects globally and are not proof of originality or plagiarism."
                 ),
             },
             "top_matches": [
@@ -310,16 +345,7 @@ class AnalysisService:
                 }
                 for m in sim_result.top_matches
             ],
-            "classification": {
-                "available": clf_result.available,
-                "status": clf_result.status,
-                "predicted_label": clf_result.predicted_label,
-                "confidence_percentage": clf_result.confidence_percentage,
-                "confidence_supported": clf_result.confidence_supported,
-                "model_type": clf_result.model_type,
-                "explanation": clf_result.explanation,
-                "class_probabilities": clf_result.class_probabilities,
-            },
+            "classification": None,
             "statistics": {
                 "reference_projects_analyzed": sim_result.reference_count,
                 "potentially_related_projects": sim_result.related_count,
@@ -349,20 +375,81 @@ class AnalysisService:
             "external_publications": [item.to_dict() for item in hybrid_result.external_publications],
             "methodology_statuses": methodology_statuses,
             "research_query_used": research_query if include_external_research else None,
+            "gemini_evaluation": gemini_result.model_dump(),
         }
 
+        # STEP 11 & 12: Save complete report in SQLite and return to frontend
         self.repository.save_analysis(report)
         return report
+
+    def _build_gemini_evidence_bundle(
+        self,
+        sim_result: SimilarityAnalysisOutput,
+        hybrid_result: HybridRankingResult,
+        provider_results: List[ProviderFetchResult],
+        semantic_available: bool,
+    ) -> Dict[str, Any]:
+        return {
+            "measured_scores": {
+                "local_reference_projects_count": sim_result.reference_count,
+                "keyword_tfidf_highest_pct": hybrid_result.keyword_similarity,
+                "semantic_similarity_highest_pct": hybrid_result.semantic_similarity,
+                "external_research_relevance_highest_pct": hybrid_result.external_research_relevance,
+                "overall_heuristic_similarity_pct": hybrid_result.overall_heuristic_ranking,
+                "heuristic_uniqueness_indicator_pct": hybrid_result.uniqueness_indicator,
+                "semantic_model_active": semantic_available,
+                "semantic_model_name": self.settings.SEMANTIC_MODEL_NAME,
+            },
+            "local_dataset_matches": [
+                {
+                    "project_id": m.record_id,
+                    "title": m.title,
+                    "tfidf_similarity_pct": m.tfidf_similarity,
+                    "semantic_similarity_pct": m.semantic_similarity,
+                    "shared_terms": m.shared_terms,
+                    "abstract_snippet": m.abstract,
+                }
+                for m in hybrid_result.local_matches[:5]
+            ],
+            "semantic_matches": [
+                {
+                    "id": s.record_id,
+                    "title": s.title,
+                    "source": s.source_name,
+                    "source_type": s.source_type,
+                    "semantic_similarity_pct": s.semantic_similarity,
+                }
+                for s in hybrid_result.semantic_matches[:5]
+            ],
+            "external_scholarly_publications": [
+                {
+                    "title": p.title,
+                    "source": p.source_name,
+                    "authors": p.authors[:5],
+                    "publication_year": p.publication_year,
+                    "doi": p.doi,
+                    "url": p.url,
+                    "keyword_similarity_pct": p.tfidf_similarity,
+                    "semantic_similarity_pct": p.semantic_similarity,
+                    "abstract_snippet": (p.abstract[:400] + "...") if p.abstract and len(p.abstract) > 400 else p.abstract,
+                }
+                for p in hybrid_result.external_publications[:8]
+            ],
+            "external_provider_statuses": [
+                {"provider": pr.provider, "status": pr.status, "count": len(pr.records), "message": pr.message}
+                for pr in provider_results
+            ],
+        }
 
     def _build_methodology_statuses(
         self,
         sim_result: SimilarityAnalysisOutput,
         include_semantic: bool,
         semantic_available: bool,
+        semantic_note: Optional[str],
         include_external: bool,
         provider_results: List[ProviderFetchResult],
-        clf_available: bool,
-        clf_status: str,
+        gemini_result: GeminiEvaluationResult,
     ) -> List[dict]:
         statuses: List[dict] = [
             {
@@ -398,7 +485,7 @@ class AnalysisService:
             statuses.append({
                 "component": "Semantic Embeddings",
                 "status": "unavailable",
-                "detail": sem_st.message if sem_st else "Semantic embedding model unavailable; TF-IDF remained active.",
+                "detail": semantic_note or (sem_st.message if sem_st else "Semantic embedding model unavailable; TF-IDF remained active."),
             })
 
         if not include_external or not self.settings.EXTERNAL_RESEARCH_ENABLED:
@@ -426,12 +513,8 @@ class AnalysisService:
                     })
 
         statuses.append({
-            "component": "Supervised Classifier",
-            "status": "used" if clf_available else clf_status,
-            "detail": (
-                "Active supervised model evaluated submission."
-                if clf_available
-                else "Not trained; upload labeled CSV data with 'overlap_label' to enable."
-            ),
+            "component": "Google Gemini",
+            "status": "used" if gemini_result.available else gemini_result.status,
+            "detail": gemini_result.message,
         })
         return statuses

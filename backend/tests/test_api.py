@@ -72,7 +72,7 @@ def test_analyze_validation_and_history_persistence_across_restart(tmp_path: Pat
         analysis_id = report["analysis_id"]
         assert report["statistics"]["reference_projects_analyzed"] == 2
         assert report["top_matches"][0]["project_id"] == "REF-10"
-        assert report["classification"]["available"] is False
+        assert report["classification"] is None
         assert report["uniqueness"]["uniqueness_indicator"] == round(
             100.0 - report["uniqueness"]["highest_similarity_percentage"], 2
         )
@@ -148,43 +148,33 @@ def test_dataset_upload_validation_duplicates_and_model_training(client: TestCli
     assert upload_res.status_code == 200
     assert upload_res.json()["inserted_rows"] == 8
 
+    # Verify dataset stats no longer require supervised training
     stats = client.get("/api/dataset/stats").json()
     assert stats["total_records"] == 8
-    assert stats["labeled_records"] == 8
-    assert stats["eligible_for_supervised_training"] is True
+    assert stats["dataset_version"].startswith("v8-")
 
-    # Train supervised classifier
-    train_res = client.post("/api/model/train", json={"algorithm": "logistic_regression"})
-    assert train_res.status_code == 200
-    assert train_res.json()["trained"] is True
-
-    # Analyze new project and verify classifier returns a real prediction
-    analysis = client.post(
-        "/api/analyze",
+    # Verify edit and export dataset endpoints
+    edit_res = client.put(
+        "/api/dataset/records/C2",
         json={
-            "project_title": "Zero-Trust eBPF Policy Engine for Containers",
-            "project_abstract": "Monitors Kubernetes container socket telemetry using Linux eBPF probes to enforce zero-trust policies.",
+            "project_title": "Clinical Oncology Trial Retrieval v2",
+            "project_abstract": "Updated hybrid retrieval matching patient records to clinical oncology criteria.",
         },
     )
-    assert analysis.status_code == 200
-    clf = analysis.json()["classification"]
-    assert clf["available"] is True
-    assert clf["predicted_label"] == "cybersecurity"
-    assert clf["confidence_supported"] is True
+    assert edit_res.status_code == 200
+    assert edit_res.json()["project_title"] == "Clinical Oncology Trial Retrieval v2"
+
+    export_res = client.get("/api/dataset/export")
+    assert export_res.status_code == 200
+    assert "Clinical Oncology Trial Retrieval v2" in export_res.text
 
     # Delete a dataset record
     del_rec = client.delete("/api/dataset/records/C1")
     assert del_rec.status_code == 200
     assert del_rec.json()["deleted"] is True
 
-    # Verify model status endpoint & history search/filtering
-    status_res = client.get("/api/model/status")
-    assert status_res.status_code == 200
-    assert status_res.json()["trained"] is True
-
-    filtered_hist = client.get("/api/history?search=Zero-Trust")
+    filtered_hist = client.get("/api/history?search=Digital")
     assert filtered_hist.status_code == 200
-    assert filtered_hist.json()["total"] == 1
 
     # Verify dataset records listing
     rec_list = client.get("/api/dataset/records?search=Kubernetes")

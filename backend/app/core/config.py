@@ -20,7 +20,8 @@ class Settings(BaseSettings):
     PORT: int = 8000
     CORS_ORIGINS: str = (
         "http://127.0.0.1:8000,http://localhost:8000,"
-        "http://127.0.0.1:5500,http://localhost:5500"
+        "http://127.0.0.1:5500,http://localhost:5500,"
+        "https://project-uniqueness-predictor.onrender.com"
     )
 
     DATABASE_PATH: str = str(PROJECT_ROOT / "backend" / "storage" / "uniqueness_predictor.db")
@@ -36,16 +37,22 @@ class Settings(BaseSettings):
     RELATED_SIMILARITY_THRESHOLD: float = 0.15
     TOP_MATCHES_LIMIT: int = 5
 
-    # Supervised classification thresholds
+    # Optional legacy classifier thresholds kept for backward compatibility
     MIN_TRAINING_SAMPLES: int = 12
     MIN_SAMPLES_PER_CLASS: int = 4
     TEST_SPLIT_RATIO: float = 0.25
     RANDOM_STATE: int = 42
 
+    # Google Gemini API
+    GEMINI_API_KEY: Optional[str] = None
+    GEMINI_MODEL: str = "gemini-3.8-flash"
+    GEMINI_TIMEOUT_SEC: float = 25.0
+
     # Semantic Similarity (Sentence Transformers)
     SEMANTIC_ENABLED: bool = True
     SEMANTIC_MODEL_NAME: str = "sentence-transformers/all-MiniLM-L6-v2"
     SEMANTIC_LAZY_LOAD: bool = True
+    SEMANTIC_LOAD_TIMEOUT_SEC: float = 15.0
     SEMANTIC_SIMILARITY_THRESHOLD: float = 0.35
 
     # External Scholarly Research Providers

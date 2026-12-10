@@ -68,7 +68,7 @@
         </button>
         <button class="nav-item" type="button" data-nav="dataset">
           <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="1.75"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-          <span>Dataset &amp; Model</span>
+          <span>Dataset &amp; Corpus</span>
         </button>
       </nav>
 
@@ -82,8 +82,8 @@
           <span id="sidebar-corpus-count" class="telemetry-value mono">--</span>
         </div>
         <div class="telemetry-row">
-          <span class="telemetry-label">Classifier</span>
-          <span id="sidebar-model-status" class="telemetry-value">--</span>
+          <span class="telemetry-label">Gemini AI</span>
+          <span id="sidebar-gemini-status" class="telemetry-value">--</span>
         </div>
         <div class="telemetry-row">
           <span class="telemetry-label">Semantic Model</span>
@@ -149,7 +149,7 @@
               Project Uniqueness Predictor evaluates project titles and technical abstracts across any academic or
               engineering domain using local TF-IDF matching, Sentence Transformer semantic embeddings
               (<code class="inline-code">all-MiniLM-L6-v2</code>), external scholarly discovery (OpenAlex, Crossref,
-              arXiv), and optional supervised classification.
+              arXiv), and Google Gemini evidence-based evaluation.
             </p>
             <div class="hero-actions">
               <button class="btn btn-primary" type="button" data-nav="analyze">
@@ -161,9 +161,19 @@
               </button>
             </div>
             <div class="notice-banner">
-              <strong>Methodological Note:</strong> Similarity metrics reflect lexical overlap with the currently
-              stored reference corpus. High uniqueness does not guarantee global novelty, and high similarity is not
-              proof of plagiarism.
+              <strong>Methodological Note:</strong> Similarity metrics reflect lexical and semantic overlap with the
+              currently stored reference corpus and sampled external APIs. Neither similarity scores nor LLM assessments
+              constitute proof of originality or plagiarism.
+            </div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-header">
+              <h2>Live System &amp; Provider Status</h2>
+              <button id="btn-verify-dashboard" class="btn btn-sm btn-secondary" type="button">Verify Connections</button>
+            </div>
+            <div id="dashboard-status-grid" class="methodology-grid">
+              <div class="method-card"><div class="method-detail">Checking system telemetry...</div></div>
             </div>
           </div>
 
@@ -190,8 +200,8 @@
               </article>
               <article class="feature-card">
                 <div class="feature-index mono">04</div>
-                <h3>Honest Supervised Classifier</h3>
-                <p>Trains Logistic Regression or Linear SVM only when sufficient labeled CSV data exists, reporting held-out test metrics without fabrication.</p>
+                <h3>Google Gemini Evaluation</h3>
+                <p>Synthesizes measured similarity scores and retrieved scholarly papers into a structured 13-section qualitative review without fabricated citations.</p>
               </article>
             </div>
           </div>
@@ -307,6 +317,10 @@
                   <input id="opt-include-external" type="checkbox" checked />
                   <span>External Scholarly Discovery (OpenAlex, Crossref, arXiv)</span>
                 </label>
+                <label class="checkbox-option">
+                  <input id="opt-include-gemini" type="checkbox" checked />
+                  <span>Google Gemini 13-Section Report</span>
+                </label>
               </div>
 
               <div class="form-actions">
@@ -345,6 +359,14 @@
             <div class="empty-actions">
               <button class="btn btn-primary" type="button" data-nav="analyze">Analyze a Project</button>
               <button class="btn btn-secondary" type="button" data-nav="history">Browse History</button>
+            </div>
+          </div>
+
+          <div id="results-error-banner" class="card empty-state hidden" role="alert">
+            <h3>Report Rendering Error</h3>
+            <p id="results-error-message">Unable to display the analysis report.</p>
+            <div class="empty-actions">
+              <button class="btn btn-primary" type="button" data-nav="analyze">Try Another Analysis</button>
             </div>
           </div>
 
@@ -477,18 +499,23 @@
               <div id="res-methodology-grid" class="methodology-grid"></div>
             </article>
 
-            <!-- F. Classification & G. Recommendations -->
-            <div class="results-bottom-grid">
-              <article class="card">
-                <div class="card-label">F. SUPERVISED CLASSIFICATION</div>
-                <div id="res-classification-body"></div>
-              </article>
+            <!-- F. Google Gemini 13-Section Evidence-Based Report -->
+            <article class="card section-block">
+              <div class="section-header">
+                <div>
+                  <div class="card-label">F. QUALITATIVE AI EVALUATION (SEPARATE FROM MEASURED SCORES)</div>
+                  <h2>Google Gemini 13-Section Research Report</h2>
+                </div>
+                <span id="res-gemini-badge" class="band-tag">GEMINI</span>
+              </div>
+              <div id="res-gemini-report-body"></div>
+            </article>
 
-              <article class="card">
-                <div class="card-label">G. DIFFERENTIATION RECOMMENDATIONS</div>
-                <div id="res-recommendations-list" class="recommendations-list"></div>
-              </article>
-            </div>
+            <!-- G. Automated Differentiation Recommendations -->
+            <article class="card section-block">
+              <div class="card-label">G. DIFFERENTIATION SIGNALS FROM MEASURED DATA</div>
+              <div id="res-recommendations-list" class="recommendations-list"></div>
+            </article>
           </div>
         </section>
 
@@ -529,13 +556,16 @@
           </div>
         </section>
 
-        <!-- PAGE 5: DATASET MANAGEMENT & MODEL TRAINING -->
+        <!-- PAGE 5: DATASET MANAGEMENT -->
         <section id="view-dataset" class="view" aria-labelledby="dataset-heading">
           <div class="page-header">
             <div>
-              <h1 id="dataset-heading">Dataset Management &amp; Classifier</h1>
-              <p class="page-subtitle">Upload reference CSV datasets, detect duplicates, manage records, and train the supervised classifier on labeled data.</p>
+              <h1 id="dataset-heading">Reference Dataset Management</h1>
+              <p class="page-subtitle">Upload, inspect, edit, export, and validate local reference projects. No labeled training data is required.</p>
             </div>
+            <button id="btn-export-dataset" class="btn btn-sm btn-secondary" type="button">
+              Export Dataset CSV
+            </button>
           </div>
 
           <!-- Dataset Statistics -->
@@ -545,12 +575,12 @@
               <span id="ds-total" class="stat-value mono">--</span>
             </div>
             <div class="card stat-tile">
-              <span class="stat-label">Labeled Records</span>
-              <span id="ds-labeled" class="stat-value mono">--</span>
+              <span class="stat-label">Dataset Version</span>
+              <span id="ds-version" class="stat-value mono" style="font-size:15px;">--</span>
             </div>
             <div class="card stat-tile">
-              <span class="stat-label">Distinct Labels</span>
-              <span id="ds-distinct-labels" class="stat-value mono">--</span>
+              <span class="stat-label">Avg Abstract Words</span>
+              <span id="ds-avg-words" class="stat-value mono">--</span>
             </div>
             <div class="card stat-tile">
               <span class="stat-label">Duplicate Content Groups</span>
@@ -585,23 +615,28 @@
               <div id="csv-upload-result" class="upload-result hidden"></div>
             </article>
 
-            <!-- Supervised Classifier Panel -->
+            <!-- Dataset Version & Independence Info -->
             <article class="card">
-              <div class="card-label">SUPERVISED CLASSIFIER STATUS</div>
-              <div id="model-status-panel"></div>
-
-              <div class="model-train-controls">
-                <label for="model-algorithm-select">Algorithm</label>
-                <div class="train-row">
-                  <select id="model-algorithm-select">
-                    <option value="logistic_regression">Logistic Regression (TF-IDF)</option>
-                    <option value="linear_svm">Calibrated Linear SVM (TF-IDF)</option>
-                  </select>
-                  <button id="btn-train-model" class="btn btn-primary" type="button">
-                    Train Classifier
-                  </button>
+              <div class="card-label">CORPUS METADATA &amp; PIPELINE INDEPENDENCE</div>
+              <div class="clf-status-box">
+                <div class="clf-pred-header">
+                  <span class="clf-pred-label" style="font-size: 15px;">No Classifier Training Required</span>
+                  <span class="band-tag">ACTIVE</span>
                 </div>
-                <div id="model-eligibility-note" class="muted-text small-note"></div>
+                <p class="muted-text">
+                  Analyses evaluate your submission directly using TF-IDF, Sentence Transformers, external scholarly
+                  discovery, and Google Gemini. You do not need labeled datasets or supervised training.
+                </p>
+                <div class="stats-grid" style="margin-top: 12px;">
+                  <div class="stat-tile">
+                    <span class="stat-label">Avg Title Words</span>
+                    <span id="ds-avg-title" class="stat-value mono" style="font-size: 16px;">--</span>
+                  </div>
+                  <div class="stat-tile">
+                    <span class="stat-label">Last Updated</span>
+                    <span id="ds-last-updated" class="stat-value mono" style="font-size: 12px;">--</span>
+                  </div>
+                </div>
               </div>
             </article>
           </div>
@@ -645,6 +680,31 @@
           </article>
         </section>
       </main>
+    </div>
+  </div>
+
+  <!-- Edit Reference Record Modal -->
+  <div id="edit-record-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <div class="modal-card" style="max-width: 560px;">
+      <h3 id="edit-modal-title">Edit Reference Record</h3>
+      <form id="edit-record-form" novalidate style="margin-top: 12px;">
+        <div class="form-group">
+          <label for="edit-rec-id">Project ID</label>
+          <input id="edit-rec-id" type="text" readonly />
+        </div>
+        <div class="form-group">
+          <label for="edit-rec-title">Project Title *</label>
+          <input id="edit-rec-title" type="text" required maxlength="300" />
+        </div>
+        <div class="form-group">
+          <label for="edit-rec-abstract">Project Abstract *</label>
+          <textarea id="edit-rec-abstract" rows="4" required maxlength="10000"></textarea>
+        </div>
+        <div class="modal-actions">
+          <button id="edit-modal-cancel-btn" class="btn btn-secondary" type="button">Cancel</button>
+          <button id="edit-modal-save-btn" class="btn btn-primary" type="submit">Save Changes</button>
+        </div>
+      </form>
     </div>
   </div>
 

@@ -1,8 +1,11 @@
 """FastAPI route definitions for analysis, history, dataset management, and model training."""
 
+import csv
+import io
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
+from fastapi.responses import StreamingResponse
 
 from app.core.exceptions import NotFoundError, ValidationAppError
 from app.schemas.analysis import (
@@ -16,11 +19,14 @@ from app.schemas.dataset import (
     DatasetUploadResponse,
     ReferenceProjectCreate,
     ReferenceProjectRecord,
+    ReferenceProjectUpdate,
 )
 from app.schemas.health import HealthResponse
 from app.schemas.model import ModelStatusResponse, ModelTrainRequest
 from app.schemas.research import (
+    GeminiStatusResponse,
     HybridStatusResponse,
+    LatestAnalysisSummary,
     ProviderExecutionStatus,
     ResearchSearchRequest,
     ResearchSearchResponse,
@@ -47,6 +53,8 @@ async def health_check(container=Depends(get_container)):
         environment=container.settings.APP_ENV,
         database_connected=db_ok,
         reference_projects_count=ref_count,
+        gemini_configured=container.gemini_service.is_configured,
+        gemini_model=container.settings.GEMINI_MODEL,
         classifier_trained=container.classifier_manager.is_trained,
     )
 
@@ -58,6 +66,7 @@ async def analyze_project(payload: AnalyzeRequest, container=Depends(get_contain
         project_abstract=payload.project_abstract,
         include_semantic=payload.include_semantic,
         include_external_research=payload.include_external_research,
+        include_gemini=payload.include_gemini,
     )
 
 
@@ -159,6 +168,53 @@ async def add_dataset_record(payload: ReferenceProjectCreate, container=Depends(
     raise ValidationAppError("Failed to retrieve newly created reference record.")
 
 
+@router.put(
+    "/dataset/records/{project_id}",
+    response_model=ReferenceProjectRecord,
+    summary="Update an existing reference record",
+)
+async def update_dataset_record(
+    project_id: str,
+    payload: ReferenceProjectUpdate,
+    container=Depends(get_container),
+):
+    from app.ml.preprocessing import preprocess_text
+
+    preprocess_text(payload.project_title, field_name="project title", min_tokens=1)
+    preprocess_text(payload.project_abstract, field_name="project abstract", min_tokens=3)
+
+    updated = container.repository.update_reference_record(
+        project_id=project_id,
+        project_title=payload.project_title,
+        project_abstract=payload.project_abstract,
+        overlap_label=payload.overlap_label,
+    )
+    if updated is None:
+        raise NotFoundError(f"Reference project '{project_id}' was not found.")
+    return updated
+
+
+@router.get("/dataset/export", summary="Export reference dataset as CSV")
+async def export_dataset_csv(container=Depends(get_container)):
+    records = container.repository.export_reference_records()
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["project_id", "project_title", "project_abstract", "overlap_label"])
+    for rec in records:
+        writer.writerow([
+            rec["project_id"],
+            rec["project_title"],
+            rec["project_abstract"],
+            rec.get("overlap_label") or "",
+        ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="reference_dataset.csv"'},
+    )
+
+
 @router.delete("/dataset/records/{project_id}", summary="Remove a reference record by project_id")
 async def delete_dataset_record(project_id: str, container=Depends(get_container)):
     deleted = container.repository.delete_reference_record(project_id)
@@ -257,13 +313,38 @@ async def get_semantic_status(container=Depends(get_container)):
     )
 
 
+@router.get("/gemini/status", response_model=GeminiStatusResponse, summary="Verify Google Gemini API connectivity")
+async def get_gemini_status(
+    verify: bool = Query(default=True, description="Execute real API verification check when configured"),
+    container=Depends(get_container),
+):
+    if not verify and not container.gemini_service.is_configured:
+        return GeminiStatusResponse(
+            configured=False,
+            connected=False,
+            status="not_configured",
+            model=container.settings.GEMINI_MODEL,
+            message="GEMINI_API_KEY is not configured.",
+        )
+    status_data = await container.gemini_service.verify_connection(force_refresh=verify)
+    return GeminiStatusResponse(**status_data)
+
+
 @router.get("/hybrid/status", response_model=HybridStatusResponse, summary="Get unified hybrid engine component statuses")
-async def get_hybrid_status(container=Depends(get_container)):
+async def get_hybrid_status(
+    verify_gemini: bool = Query(default=False, description="Perform live Gemini verification ping"),
+    container=Depends(get_container),
+):
     sem = container.semantic_engine.get_status(container.repository)
     res_status = container.research_service.get_provider_status_summary()
+    ds_stats = container.repository.get_dataset_stats()
+    gemini_data = await container.gemini_service.verify_connection(force_refresh=verify_gemini)
+    latest = container.repository.get_latest_history_summary()
+
     return HybridStatusResponse(
         tfidf_available=True,
-        local_dataset_records=container.repository.count_reference_projects(),
+        local_dataset_records=ds_stats["total_records"],
+        dataset_version=ds_stats["dataset_version"],
         semantic=SemanticStatusResponse(
             enabled=sem.enabled,
             available=sem.available,
@@ -274,6 +355,8 @@ async def get_hybrid_status(container=Depends(get_container)):
             error_detail=sem.error_detail,
         ),
         external_research=ResearchStatusResponse(**res_status),
+        gemini=GeminiStatusResponse(**gemini_data),
+        latest_analysis=LatestAnalysisSummary(**latest) if latest else None,
         classifier_trained=container.classifier_manager.is_trained,
         ranking_weights={
             "local_tfidf": container.settings.HYBRID_WEIGHT_LOCAL_TFIDF,
