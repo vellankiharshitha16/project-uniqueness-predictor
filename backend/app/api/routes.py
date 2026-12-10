@@ -313,26 +313,21 @@ async def get_semantic_status(container=Depends(get_container)):
     )
 
 
-@router.get("/gemini/status", response_model=GeminiStatusResponse, summary="Verify Google Gemini API connectivity")
+@router.get("/gemini/status", response_model=GeminiStatusResponse, summary="Get Google Gemini availability")
 async def get_gemini_status(
-    verify: bool = Query(default=True, description="Execute real API verification check when configured"),
+    verify: bool = Query(
+        default=False,
+        description="Run a tiny live generation through the model fallback chain (uses a few tokens of quota)",
+    ),
     container=Depends(get_container),
 ):
-    if not verify and not container.gemini_service.is_configured:
-        return GeminiStatusResponse(
-            configured=False,
-            connected=False,
-            status="not_configured",
-            model=container.settings.GEMINI_MODEL,
-            message="GEMINI_API_KEY is not configured.",
-        )
     status_data = await container.gemini_service.verify_connection(force_refresh=verify)
     return GeminiStatusResponse(**status_data)
 
 
 @router.get("/hybrid/status", response_model=HybridStatusResponse, summary="Get unified hybrid engine component statuses")
 async def get_hybrid_status(
-    verify_gemini: bool = Query(default=False, description="Perform live Gemini verification ping"),
+    verify_gemini: bool = Query(default=False, description="Run a tiny live Gemini generation check"),
     container=Depends(get_container),
 ):
     sem = container.semantic_engine.get_status(container.repository)

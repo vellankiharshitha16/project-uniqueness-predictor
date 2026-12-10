@@ -14,6 +14,12 @@ from app.core.config import Settings
 from app.main import create_app
 
 
+@pytest.fixture(autouse=True)
+def _isolate_gemini_api_key(monkeypatch):
+    """Keep tests offline: ignore any real GEMINI_API_KEY from the developer's .env file."""
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+
+
 @pytest.fixture()
 def test_settings(tmp_path: Path) -> Settings:
     return Settings(

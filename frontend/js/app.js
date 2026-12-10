@@ -120,12 +120,7 @@
       const geminiEl = document.getElementById("sidebar-gemini-status");
       if (geminiEl) {
         if (hybrid && hybrid.gemini) {
-          const g = hybrid.gemini;
-          geminiEl.textContent = g.connected
-            ? "Connected"
-            : g.status === "not_configured"
-              ? "Not Configured"
-              : String(g.status || "Error");
+          geminiEl.textContent = window.PredictorUI.geminiStatusLabel(hybrid.gemini);
         } else {
           geminiEl.textContent = health.gemini_configured ? "Configured" : "Not Configured";
         }
@@ -268,6 +263,9 @@
     if (report.gemini_evaluation && report.gemini_evaluation.available && report.gemini_evaluation.report) {
       const g = report.gemini_evaluation.report;
       lines.push(`- Model: ${report.gemini_evaluation.model}`);
+      if (report.gemini_evaluation.fallback_used) {
+        lines.push(`- Fallback used (attempted: ${(report.gemini_evaluation.attempted_models || []).join(" -> ")})`);
+      }
       lines.push(``, `### 1. Executive Summary`, g.executive_summary);
       lines.push(``, `### 2. Project Idea Understanding`, g.project_idea_understanding);
       lines.push(``, `### 3. Overall Originality Assessment`, g.overall_originality_assessment);
@@ -284,6 +282,9 @@
     } else {
       lines.push(`- Status: ${report.gemini_evaluation?.status || "unavailable"}`);
       lines.push(`- Note: ${report.gemini_evaluation?.message || "No Gemini report generated."}`);
+      if ((report.gemini_evaluation?.attempted_models || []).length) {
+        lines.push(`- Models attempted: ${report.gemini_evaluation.attempted_models.join(" -> ")}`);
+      }
     }
 
     lines.push(``, `## Recommendations`);

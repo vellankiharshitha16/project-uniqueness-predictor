@@ -4,6 +4,40 @@
 (function (window) {
   "use strict";
 
+  const GEMINI_STATUS_LABELS = {
+    connected: "Connected",
+    success: "Connected",
+    not_configured: "Not Configured",
+    not_verified: "Configured (not verified)",
+    overloaded: "Busy (overloaded)",
+    quota_exceeded: "Quota / rate limit",
+    invalid_api_key: "Invalid API key",
+    model_not_found: "Model not found",
+    server_error: "Server error",
+    timeout: "Timed out",
+    network_error: "Network error",
+    invalid_response: "Invalid response",
+    disabled: "Skipped",
+  };
+
+  const GEMINI_STATUS_HINTS = {
+    overloaded: "Google's Gemini models are under high demand right now. Run the analysis again in a few minutes.",
+    quota_exceeded: "The Gemini API quota or rate limit was reached. Wait a little and try again.",
+    timeout: "Gemini took too long to respond. Try again shortly.",
+    server_error: "Gemini returned a temporary server error. Try again shortly.",
+    invalid_api_key: "The server's GEMINI_API_KEY was rejected. The administrator needs to update it.",
+    model_not_found: "The configured Gemini models are unavailable. The administrator needs to update GEMINI_MODEL.",
+    not_configured: "Gemini is not configured on this server.",
+  };
+
+  function geminiStatusLabel(g) {
+    if (!g) return "--";
+    if (g.connected) {
+      return g.active_model && g.model && g.active_model !== g.model ? "Connected (fallback)" : "Connected";
+    }
+    return GEMINI_STATUS_LABELS[g.status] || String(g.status || "Error");
+  }
+
   function escapeHtml(value) {
     if (value === null || value === undefined) return "";
     return String(value)
@@ -314,6 +348,8 @@
             <span class="band-tag">${escapeHtml(String(geminiEval.status || "unavailable").toUpperCase())}</span>
           </div>
           <p class="muted-text">${escapeHtml(geminiEval.message || "Gemini report could not be generated.")}</p>
+          ${GEMINI_STATUS_HINTS[geminiEval.status] ? `<p class="muted-text">${escapeHtml(GEMINI_STATUS_HINTS[geminiEval.status])}</p>` : ""}
+          ${(geminiEval.attempted_models || []).length ? `<p class="muted-text" style="font-size: 12px;">Models attempted: ${escapeHtml(geminiEval.attempted_models.join(" → "))}</p>` : ""}
           <p class="muted-text" style="font-size: 12px; margin-top: 8px;">
             Measured TF-IDF, semantic similarity, and external research discovery sections above remain fully grounded and available.
           </p>
@@ -376,6 +412,7 @@
       <div class="notice-banner" style="margin-bottom: 14px;">
         <strong>Evidence-Grounded Synthesis (${escapeHtml(geminiEval.model)} · ${Number(geminiEval.latency_ms || 0).toFixed(0)} ms):</strong>
         Qualitative commentary generated from retrieved matches and measured scores. Not a substitute for peer review.
+        ${geminiEval.fallback_used ? `<br><span style="font-size: 12px;">Fallback model used (attempted: ${escapeHtml((geminiEval.attempted_models || []).join(" → "))}).</span>` : ""}
       </div>
       <div class="gemini-report-grid">
         ${textHtml}
@@ -408,8 +445,8 @@
     const cards = [
       {
         name: "Gemini API Connection",
-        status: g.connected ? "CONNECTED" : String(g.status || "not_configured").toUpperCase(),
-        detail: `${g.model || "No model"} — ${g.message || ""}`,
+        status: geminiStatusLabel(g).toUpperCase(),
+        detail: `${g.active_model || g.model || "No model"} — ${g.message || ""}`,
       },
       {
         name: "Semantic Model",
@@ -837,6 +874,7 @@
 
   window.PredictorUI = {
     escapeHtml,
+    geminiStatusLabel,
     formatDate,
     showToast,
     confirmAction,

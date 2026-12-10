@@ -73,7 +73,16 @@ Create `.env` from `.env.example` and configure your Gemini key:
 APP_ENV=development
 GEMINI_API_KEY=your_google_gemini_api_key
 GEMINI_MODEL=gemini-3.8-flash
+GEMINI_FALLBACK_MODELS=gemini-3.5-flash,gemini-3.5-flash-lite
 ```
+
+### Gemini reliability
+
+- **Model fallback:** if `GEMINI_MODEL` is overloaded (503), rate limited (429), returns a server error, times out, is not found, or returns invalid JSON, the next model in `GEMINI_FALLBACK_MODELS` is tried. The report records the model that produced it and every model attempted.
+- **Retries:** overload, rate-limit and server errors are retried `GEMINI_MAX_RETRIES_PER_MODEL` times per model with jittered exponential backoff (`GEMINI_RETRY_BASE_DELAY_SEC` to `GEMINI_RETRY_MAX_DELAY_SEC`). An invalid API key stops immediately.
+- **Time limits:** `GEMINI_TIMEOUT_SEC` per attempt (enforced by the SDK HTTP client) and `GEMINI_TOTAL_TIMEOUT_SEC` for the whole report.
+- **Cooldown:** an overloaded model is tried last for `GEMINI_MODEL_COOLDOWN_SEC` seconds so later requests do not wait on it.
+- **Honest status:** `GET /api/gemini/status` reports the outcome of the last real generation and makes no API call. `?verify=true` (the dashboard "Verify Connections" button) runs a tiny live generation through the fallback chain.
 
 Never commit `.env` or real API keys to Git.
 
@@ -107,6 +116,7 @@ The backend is structured to deploy directly on Render (`https://project-uniquen
   - `APP_ENV=production`
   - `GEMINI_API_KEY=<your-gemini-api-key>`
   - `GEMINI_MODEL=gemini-3.8-flash`
+  - `GEMINI_FALLBACK_MODELS=gemini-3.5-flash,gemini-3.5-flash-lite`
   - `SEMANTIC_ENABLED=true` (set to `false` if running on a 512 MB free instance where PyTorch memory is constrained)
   - `SEMANTIC_LOAD_TIMEOUT_SEC=15.0`
   - `EXTERNAL_RESEARCH_ENABLED=true`

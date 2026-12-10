@@ -46,7 +46,14 @@ class Settings(BaseSettings):
     # Google Gemini API
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_MODEL: str = "gemini-3.8-flash"
-    GEMINI_TIMEOUT_SEC: float = 25.0
+    GEMINI_FALLBACK_MODELS: str = "gemini-3.5-flash,gemini-3.5-flash-lite"
+    GEMINI_TIMEOUT_SEC: float = 30.0
+    GEMINI_TOTAL_TIMEOUT_SEC: float = 60.0
+    GEMINI_MAX_RETRIES_PER_MODEL: int = 1
+    GEMINI_RETRY_BASE_DELAY_SEC: float = 1.0
+    GEMINI_RETRY_MAX_DELAY_SEC: float = 4.0
+    GEMINI_MODEL_COOLDOWN_SEC: float = 300.0
+    GEMINI_MAX_OUTPUT_TOKENS: int = 8192
 
     # Semantic Similarity (Sentence Transformers)
     SEMANTIC_ENABLED: bool = True
@@ -78,6 +85,15 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> List[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def gemini_model_chain(self) -> List[str]:
+        chain: List[str] = []
+        for name in [self.GEMINI_MODEL, *self.GEMINI_FALLBACK_MODELS.split(",")]:
+            name = name.strip()
+            if name and name not in chain:
+                chain.append(name)
+        return chain
 
     @property
     def max_upload_bytes(self) -> int:

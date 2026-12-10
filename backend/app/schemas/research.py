@@ -86,6 +86,10 @@ class GeminiStatusResponse(BaseModel):
     status: str
     model: str
     message: str
+    check_type: str = "none"  # none | live generation check | report generation
+    active_model: Optional[str] = None
+    fallback_models: List[str] = Field(default_factory=list)
+    checked_at: Optional[str] = None
 
 
 class LatestAnalysisSummary(BaseModel):

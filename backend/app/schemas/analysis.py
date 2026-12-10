@@ -156,6 +156,9 @@ class GeminiEvaluationSchema(BaseModel):
     message: str
     latency_ms: float = 0.0
     report: Optional[GeminiReportSections] = None
+    attempted_models: List[str] = Field(default_factory=list)
+    fallback_used: bool = False
+    attempts: int = 0
 
 
 class AnalysisReport(BaseModel):
